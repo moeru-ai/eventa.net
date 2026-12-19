@@ -1,0 +1,207 @@
+#nullable enable
+const Eventa.Delivery.DefaultHopsRemaining = 32 -> int
+Eventa.Delivery
+Eventa.Delivery.<Clone>$() -> Eventa.Delivery!
+Eventa.Delivery.contentType.get -> string!
+Eventa.Delivery.deliveryId.get -> string!
+Eventa.Delivery.Equals(Eventa.Delivery? other) -> bool
+Eventa.Delivery.eventa.get -> Eventa.EventMessage!
+Eventa.Delivery.Forward() -> Eventa.Delivery!
+Eventa.Delivery.hopsRemaining.get -> int
+Eventa.EventContext
+Eventa.EventContext.AcceptAsync(Eventa.Delivery! delivery) -> System.Threading.Tasks.Task!
+Eventa.EventContext.CancellationToken.get -> System.Threading.CancellationToken
+Eventa.EventContext.Dispose() -> void
+Eventa.EventContext.EmitAsync(string! contentType, Eventa.EventMessage! eventa) -> System.Threading.Tasks.Task!
+Eventa.EventContext.EventContext() -> void
+Eventa.EventContext.Subscribe(string! eventId, System.Func<Eventa.Delivery!, System.Threading.Tasks.Task!>! handler) -> System.IDisposable!
+Eventa.EventDefinition<TPayload>
+Eventa.EventDefinition<TPayload>.<Clone>$() -> Eventa.EventDefinition<TPayload>!
+Eventa.EventDefinition<TPayload>.Deconstruct(out string! Id) -> void
+Eventa.EventDefinition<TPayload>.Equals(Eventa.EventDefinition<TPayload>? other) -> bool
+Eventa.EventDefinition<TPayload>.EventDefinition() -> void
+Eventa.EventDefinition<TPayload>.EventDefinition(string! Id) -> void
+Eventa.EventDefinition<TPayload>.Id.get -> string!
+Eventa.EventDefinition<TPayload>.Id.init -> void
+Eventa.EventInvoke
+Eventa.EventInvoke.extension(Eventa.IEventContext!)
+Eventa.EventInvoke.extension(Eventa.IEventContext!).CreateInvokeClient<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>! eventDefinition) -> Eventa.InvokeClient<TResponse, TRequest>!
+Eventa.EventInvoke.extension(Eventa.IEventContext!).CreateStreamClient<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>! eventDefinition) -> Eventa.InvokeStreamClient<TResponse, TRequest>!
+Eventa.EventInvoke.extension(Eventa.IEventContext!).RegisterInvokeHandler<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>! eventDefinition, System.Func<System.Collections.Generic.IAsyncEnumerable<TRequest>!, System.Threading.CancellationToken, System.Threading.Tasks.Task<TResponse>!>! handler) -> System.IDisposable!
+Eventa.EventInvoke.extension(Eventa.IEventContext!).RegisterInvokeHandler<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>! eventDefinition, System.Func<TRequest, System.Threading.CancellationToken, System.Threading.Tasks.Task<TResponse>!>! handler) -> System.IDisposable!
+Eventa.EventInvoke.extension(Eventa.IEventContext!).RegisterStreamHandler<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>! eventDefinition, System.Func<System.Collections.Generic.IAsyncEnumerable<TRequest>!, System.Threading.CancellationToken, System.Collections.Generic.IAsyncEnumerable<TResponse>!>! handler) -> System.IDisposable!
+Eventa.EventInvoke.extension(Eventa.IEventContext!).RegisterStreamHandler<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>! eventDefinition, System.Func<TRequest, System.Threading.CancellationToken, System.Collections.Generic.IAsyncEnumerable<TResponse>!>! handler) -> System.IDisposable!
+Eventa.EventMessage
+Eventa.EventMessage.body.get -> object?
+Eventa.EventMessage.EventMessage(string! id, object? body = null) -> void
+Eventa.EventMessage.id.get -> string!
+Eventa.IDeliveryTarget
+Eventa.IDeliveryTarget.AcceptAsync(Eventa.Delivery! delivery) -> System.Threading.Tasks.Task!
+Eventa.IdGenerator
+Eventa.IEventContext
+Eventa.IEventContext.CancellationToken.get -> System.Threading.CancellationToken
+Eventa.IEventContext.EmitAsync(string! contentType, Eventa.EventMessage! eventa) -> System.Threading.Tasks.Task!
+Eventa.IEventContext.Subscribe(string! eventId, System.Func<Eventa.Delivery!, System.Threading.Tasks.Task!>! handler) -> System.IDisposable!
+Eventa.InvokeClient<TResponse, TRequest>
+Eventa.InvokeClient<TResponse, TRequest>.InvokeAsync(System.Collections.Generic.IAsyncEnumerable<TRequest>! request) -> System.Threading.Tasks.Task<TResponse>!
+Eventa.InvokeClient<TResponse, TRequest>.InvokeAsync(System.Collections.Generic.IAsyncEnumerable<TRequest>! request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResponse>!
+Eventa.InvokeClient<TResponse, TRequest>.InvokeAsync(TRequest request) -> System.Threading.Tasks.Task<TResponse>!
+Eventa.InvokeClient<TResponse, TRequest>.InvokeAsync(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResponse>!
+Eventa.InvokeEventDefinition<TResponse, TRequest>
+Eventa.InvokeEventDefinition<TResponse, TRequest>.<Clone>$() -> Eventa.InvokeEventDefinition<TResponse, TRequest>!
+Eventa.InvokeEventDefinition<TResponse, TRequest>.Deconstruct(out string! Tag) -> void
+Eventa.InvokeEventDefinition<TResponse, TRequest>.Equals(Eventa.InvokeEventDefinition<TResponse, TRequest>? other) -> bool
+Eventa.InvokeEventDefinition<TResponse, TRequest>.InvokeEventDefinition() -> void
+Eventa.InvokeEventDefinition<TResponse, TRequest>.InvokeEventDefinition(string! Tag) -> void
+Eventa.InvokeEventDefinition<TResponse, TRequest>.Tag.get -> string!
+Eventa.InvokeEventDefinition<TResponse, TRequest>.Tag.init -> void
+Eventa.InvokeStreamClient<TResponse, TRequest>
+Eventa.InvokeStreamClient<TResponse, TRequest>.InvokeAsync(System.Collections.Generic.IAsyncEnumerable<TRequest>! request) -> System.Collections.Generic.IAsyncEnumerable<TResponse>!
+Eventa.InvokeStreamClient<TResponse, TRequest>.InvokeAsync(System.Collections.Generic.IAsyncEnumerable<TRequest>! request, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<TResponse>!
+Eventa.InvokeStreamClient<TResponse, TRequest>.InvokeAsync(TRequest request) -> System.Collections.Generic.IAsyncEnumerable<TResponse>!
+Eventa.InvokeStreamClient<TResponse, TRequest>.InvokeAsync(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<TResponse>!
+Eventa.Protocol.IDeliveryData
+Eventa.Protocol.IDeliveryData.contentType.get -> string?
+Eventa.Protocol.IDeliveryData.deliveryId.get -> string?
+Eventa.Protocol.IDeliveryData.eventa.get -> Eventa.EventMessage?
+Eventa.Protocol.IDeliveryData.hopsRemaining.get -> int
+Eventa.Protocol.Invoke.AbortBody
+Eventa.Protocol.Invoke.AbortBody.<Clone>$() -> Eventa.Protocol.Invoke.AbortBody!
+Eventa.Protocol.Invoke.AbortBody.AbortBody(string! InvokeId, object? Content = null) -> void
+Eventa.Protocol.Invoke.AbortBody.Content.get -> object?
+Eventa.Protocol.Invoke.AbortBody.Content.init -> void
+Eventa.Protocol.Invoke.AbortBody.Deconstruct(out string! InvokeId, out object? Content) -> void
+Eventa.Protocol.Invoke.AbortBody.Equals(Eventa.Protocol.Invoke.AbortBody? other) -> bool
+Eventa.Protocol.Invoke.AbortBody.InvokeId.get -> string!
+Eventa.Protocol.Invoke.AbortBody.InvokeId.init -> void
+Eventa.Protocol.Invoke.ErrorContent
+Eventa.Protocol.Invoke.ErrorContent.<Clone>$() -> Eventa.Protocol.Invoke.ErrorContent!
+Eventa.Protocol.Invoke.ErrorContent.Deconstruct(out object? Error) -> void
+Eventa.Protocol.Invoke.ErrorContent.Equals(Eventa.Protocol.Invoke.ErrorContent? other) -> bool
+Eventa.Protocol.Invoke.ErrorContent.Error.get -> object?
+Eventa.Protocol.Invoke.ErrorContent.Error.init -> void
+Eventa.Protocol.Invoke.ErrorContent.ErrorContent(object? Error = null) -> void
+Eventa.Protocol.Invoke.EventIds
+Eventa.Protocol.Invoke.EventIds.extension<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>!)
+Eventa.Protocol.Invoke.EventIds.extension<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>!).GetReceiveErrorId(string! invokeId) -> string!
+Eventa.Protocol.Invoke.EventIds.extension<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>!).GetReceiveId(string! invokeId) -> string!
+Eventa.Protocol.Invoke.EventIds.extension<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>!).GetReceiveStreamEndId(string! invokeId) -> string!
+Eventa.Protocol.Invoke.EventIds.extension<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>!).SendAbortId.get -> string!
+Eventa.Protocol.Invoke.EventIds.extension<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>!).SendErrorId.get -> string!
+Eventa.Protocol.Invoke.EventIds.extension<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>!).SendId.get -> string!
+Eventa.Protocol.Invoke.EventIds.extension<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>!).SendStreamEndId.get -> string!
+Eventa.Protocol.Invoke.ReceiveBody
+Eventa.Protocol.Invoke.ReceiveBody.<Clone>$() -> Eventa.Protocol.Invoke.ReceiveBody!
+Eventa.Protocol.Invoke.ReceiveBody.Content.get -> object?
+Eventa.Protocol.Invoke.ReceiveBody.Content.init -> void
+Eventa.Protocol.Invoke.ReceiveBody.Deconstruct(out string! InvokeId, out object? Content) -> void
+Eventa.Protocol.Invoke.ReceiveBody.Equals(Eventa.Protocol.Invoke.ReceiveBody? other) -> bool
+Eventa.Protocol.Invoke.ReceiveBody.InvokeId.get -> string!
+Eventa.Protocol.Invoke.ReceiveBody.InvokeId.init -> void
+Eventa.Protocol.Invoke.ReceiveBody.ReceiveBody(string! InvokeId, object? Content = null) -> void
+Eventa.Protocol.Invoke.ReceiveErrorBody
+Eventa.Protocol.Invoke.ReceiveErrorBody.<Clone>$() -> Eventa.Protocol.Invoke.ReceiveErrorBody!
+Eventa.Protocol.Invoke.ReceiveErrorBody.Content.get -> Eventa.Protocol.Invoke.ErrorContent!
+Eventa.Protocol.Invoke.ReceiveErrorBody.Content.init -> void
+Eventa.Protocol.Invoke.ReceiveErrorBody.Deconstruct(out string! InvokeId, out Eventa.Protocol.Invoke.ErrorContent! Content) -> void
+Eventa.Protocol.Invoke.ReceiveErrorBody.Equals(Eventa.Protocol.Invoke.ReceiveErrorBody? other) -> bool
+Eventa.Protocol.Invoke.ReceiveErrorBody.InvokeId.get -> string!
+Eventa.Protocol.Invoke.ReceiveErrorBody.InvokeId.init -> void
+Eventa.Protocol.Invoke.ReceiveErrorBody.ReceiveErrorBody(string! InvokeId, Eventa.Protocol.Invoke.ErrorContent! Content) -> void
+Eventa.Protocol.Invoke.SendBody
+Eventa.Protocol.Invoke.SendBody.<Clone>$() -> Eventa.Protocol.Invoke.SendBody!
+Eventa.Protocol.Invoke.SendBody.Content.get -> object?
+Eventa.Protocol.Invoke.SendBody.Content.init -> void
+Eventa.Protocol.Invoke.SendBody.Deconstruct(out string! InvokeId, out object? Content, out bool? IsReqStream) -> void
+Eventa.Protocol.Invoke.SendBody.Equals(Eventa.Protocol.Invoke.SendBody? other) -> bool
+Eventa.Protocol.Invoke.SendBody.InvokeId.get -> string!
+Eventa.Protocol.Invoke.SendBody.InvokeId.init -> void
+Eventa.Protocol.Invoke.SendBody.IsReqStream.get -> bool?
+Eventa.Protocol.Invoke.SendBody.IsReqStream.init -> void
+Eventa.Protocol.Invoke.SendBody.SendBody(string! InvokeId, object? Content = null, bool? IsReqStream = null) -> void
+Eventa.Protocol.Invoke.SendErrorBody
+Eventa.Protocol.Invoke.SendErrorBody.<Clone>$() -> Eventa.Protocol.Invoke.SendErrorBody!
+Eventa.Protocol.Invoke.SendErrorBody.Content.get -> object?
+Eventa.Protocol.Invoke.SendErrorBody.Content.init -> void
+Eventa.Protocol.Invoke.SendErrorBody.Deconstruct(out string! InvokeId, out object? Content) -> void
+Eventa.Protocol.Invoke.SendErrorBody.Equals(Eventa.Protocol.Invoke.SendErrorBody? other) -> bool
+Eventa.Protocol.Invoke.SendErrorBody.InvokeId.get -> string!
+Eventa.Protocol.Invoke.SendErrorBody.InvokeId.init -> void
+Eventa.Protocol.Invoke.SendErrorBody.SendErrorBody(string! InvokeId, object? Content = null) -> void
+Eventa.Protocol.Invoke.StreamEndBody
+Eventa.Protocol.Invoke.StreamEndBody.<Clone>$() -> Eventa.Protocol.Invoke.StreamEndBody!
+Eventa.Protocol.Invoke.StreamEndBody.Deconstruct(out string! InvokeId) -> void
+Eventa.Protocol.Invoke.StreamEndBody.Equals(Eventa.Protocol.Invoke.StreamEndBody? other) -> bool
+Eventa.Protocol.Invoke.StreamEndBody.InvokeId.get -> string!
+Eventa.Protocol.Invoke.StreamEndBody.InvokeId.init -> void
+Eventa.Protocol.Invoke.StreamEndBody.StreamEndBody(string! InvokeId) -> void
+override Eventa.Delivery.Equals(object? obj) -> bool
+override Eventa.Delivery.GetHashCode() -> int
+override Eventa.Delivery.ToString() -> string!
+override Eventa.EventDefinition<TPayload>.Equals(object? obj) -> bool
+override Eventa.EventDefinition<TPayload>.GetHashCode() -> int
+override Eventa.EventDefinition<TPayload>.ToString() -> string!
+override Eventa.InvokeEventDefinition<TResponse, TRequest>.Equals(object? obj) -> bool
+override Eventa.InvokeEventDefinition<TResponse, TRequest>.GetHashCode() -> int
+override Eventa.InvokeEventDefinition<TResponse, TRequest>.ToString() -> string!
+override Eventa.Protocol.Invoke.AbortBody.Equals(object? obj) -> bool
+override Eventa.Protocol.Invoke.AbortBody.GetHashCode() -> int
+override Eventa.Protocol.Invoke.AbortBody.ToString() -> string!
+override Eventa.Protocol.Invoke.ErrorContent.Equals(object? obj) -> bool
+override Eventa.Protocol.Invoke.ErrorContent.GetHashCode() -> int
+override Eventa.Protocol.Invoke.ErrorContent.ToString() -> string!
+override Eventa.Protocol.Invoke.ReceiveBody.Equals(object? obj) -> bool
+override Eventa.Protocol.Invoke.ReceiveBody.GetHashCode() -> int
+override Eventa.Protocol.Invoke.ReceiveBody.ToString() -> string!
+override Eventa.Protocol.Invoke.ReceiveErrorBody.Equals(object? obj) -> bool
+override Eventa.Protocol.Invoke.ReceiveErrorBody.GetHashCode() -> int
+override Eventa.Protocol.Invoke.ReceiveErrorBody.ToString() -> string!
+override Eventa.Protocol.Invoke.SendBody.Equals(object? obj) -> bool
+override Eventa.Protocol.Invoke.SendBody.GetHashCode() -> int
+override Eventa.Protocol.Invoke.SendBody.ToString() -> string!
+override Eventa.Protocol.Invoke.SendErrorBody.Equals(object? obj) -> bool
+override Eventa.Protocol.Invoke.SendErrorBody.GetHashCode() -> int
+override Eventa.Protocol.Invoke.SendErrorBody.ToString() -> string!
+override Eventa.Protocol.Invoke.StreamEndBody.Equals(object? obj) -> bool
+override Eventa.Protocol.Invoke.StreamEndBody.GetHashCode() -> int
+override Eventa.Protocol.Invoke.StreamEndBody.ToString() -> string!
+static Eventa.Delivery.Create(string! contentType, Eventa.EventMessage! eventa) -> Eventa.Delivery!
+static Eventa.Delivery.operator !=(Eventa.Delivery? left, Eventa.Delivery? right) -> bool
+static Eventa.Delivery.operator ==(Eventa.Delivery? left, Eventa.Delivery? right) -> bool
+static Eventa.Delivery.Restore(Eventa.Protocol.IDeliveryData! delivery) -> Eventa.Delivery!
+static Eventa.EventContext.Create() -> Eventa.EventContext!
+static Eventa.EventDefinition<TPayload>.operator !=(Eventa.EventDefinition<TPayload>? left, Eventa.EventDefinition<TPayload>? right) -> bool
+static Eventa.EventDefinition<TPayload>.operator ==(Eventa.EventDefinition<TPayload>? left, Eventa.EventDefinition<TPayload>? right) -> bool
+static Eventa.EventInvoke.CreateInvokeClient<TResponse, TRequest>(System.Func<Eventa.IEventContext!>! contextFactory, Eventa.InvokeEventDefinition<TResponse, TRequest>! eventDefinition) -> Eventa.InvokeClient<TResponse, TRequest>!
+static Eventa.EventInvoke.CreateInvokeClient<TResponse, TRequest>(this Eventa.IEventContext! context, Eventa.InvokeEventDefinition<TResponse, TRequest>! eventDefinition) -> Eventa.InvokeClient<TResponse, TRequest>!
+static Eventa.EventInvoke.CreateStreamClient<TResponse, TRequest>(System.Func<Eventa.IEventContext!>! contextFactory, Eventa.InvokeEventDefinition<TResponse, TRequest>! eventDefinition) -> Eventa.InvokeStreamClient<TResponse, TRequest>!
+static Eventa.EventInvoke.CreateStreamClient<TResponse, TRequest>(this Eventa.IEventContext! context, Eventa.InvokeEventDefinition<TResponse, TRequest>! eventDefinition) -> Eventa.InvokeStreamClient<TResponse, TRequest>!
+static Eventa.EventInvoke.RegisterInvokeHandler<TResponse, TRequest>(this Eventa.IEventContext! context, Eventa.InvokeEventDefinition<TResponse, TRequest>! eventDefinition, System.Func<System.Collections.Generic.IAsyncEnumerable<TRequest>!, System.Threading.CancellationToken, System.Threading.Tasks.Task<TResponse>!>! handler) -> System.IDisposable!
+static Eventa.EventInvoke.RegisterInvokeHandler<TResponse, TRequest>(this Eventa.IEventContext! context, Eventa.InvokeEventDefinition<TResponse, TRequest>! eventDefinition, System.Func<TRequest, System.Threading.CancellationToken, System.Threading.Tasks.Task<TResponse>!>! handler) -> System.IDisposable!
+static Eventa.EventInvoke.RegisterStreamHandler<TResponse, TRequest>(this Eventa.IEventContext! context, Eventa.InvokeEventDefinition<TResponse, TRequest>! eventDefinition, System.Func<System.Collections.Generic.IAsyncEnumerable<TRequest>!, System.Threading.CancellationToken, System.Collections.Generic.IAsyncEnumerable<TResponse>!>! handler) -> System.IDisposable!
+static Eventa.EventInvoke.RegisterStreamHandler<TResponse, TRequest>(this Eventa.IEventContext! context, Eventa.InvokeEventDefinition<TResponse, TRequest>! eventDefinition, System.Func<TRequest, System.Threading.CancellationToken, System.Collections.Generic.IAsyncEnumerable<TResponse>!>! handler) -> System.IDisposable!
+static Eventa.EventInvoke.ToStreamHandler<TResponse, TRequest>(System.Func<TRequest, System.Func<TResponse, System.Threading.Tasks.ValueTask>!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! handler) -> System.Func<TRequest, System.Threading.CancellationToken, System.Collections.Generic.IAsyncEnumerable<TResponse>!>!
+static Eventa.IdGenerator.New(int size = 16) -> string!
+static Eventa.InvokeEventDefinition<TResponse, TRequest>.operator !=(Eventa.InvokeEventDefinition<TResponse, TRequest>? left, Eventa.InvokeEventDefinition<TResponse, TRequest>? right) -> bool
+static Eventa.InvokeEventDefinition<TResponse, TRequest>.operator ==(Eventa.InvokeEventDefinition<TResponse, TRequest>? left, Eventa.InvokeEventDefinition<TResponse, TRequest>? right) -> bool
+static Eventa.Protocol.Invoke.AbortBody.operator !=(Eventa.Protocol.Invoke.AbortBody? left, Eventa.Protocol.Invoke.AbortBody? right) -> bool
+static Eventa.Protocol.Invoke.AbortBody.operator ==(Eventa.Protocol.Invoke.AbortBody? left, Eventa.Protocol.Invoke.AbortBody? right) -> bool
+static Eventa.Protocol.Invoke.ErrorContent.operator !=(Eventa.Protocol.Invoke.ErrorContent? left, Eventa.Protocol.Invoke.ErrorContent? right) -> bool
+static Eventa.Protocol.Invoke.ErrorContent.operator ==(Eventa.Protocol.Invoke.ErrorContent? left, Eventa.Protocol.Invoke.ErrorContent? right) -> bool
+static Eventa.Protocol.Invoke.EventIds.GetReceiveErrorId<TResponse, TRequest>(this Eventa.InvokeEventDefinition<TResponse, TRequest>! definition, string! invokeId) -> string!
+static Eventa.Protocol.Invoke.EventIds.GetReceiveId<TResponse, TRequest>(this Eventa.InvokeEventDefinition<TResponse, TRequest>! definition, string! invokeId) -> string!
+static Eventa.Protocol.Invoke.EventIds.GetReceiveStreamEndId<TResponse, TRequest>(this Eventa.InvokeEventDefinition<TResponse, TRequest>! definition, string! invokeId) -> string!
+static Eventa.Protocol.Invoke.EventIds.get_SendAbortId<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>! definition) -> string!
+static Eventa.Protocol.Invoke.EventIds.get_SendErrorId<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>! definition) -> string!
+static Eventa.Protocol.Invoke.EventIds.get_SendId<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>! definition) -> string!
+static Eventa.Protocol.Invoke.EventIds.get_SendStreamEndId<TResponse, TRequest>(Eventa.InvokeEventDefinition<TResponse, TRequest>! definition) -> string!
+static Eventa.Protocol.Invoke.ReceiveBody.operator !=(Eventa.Protocol.Invoke.ReceiveBody? left, Eventa.Protocol.Invoke.ReceiveBody? right) -> bool
+static Eventa.Protocol.Invoke.ReceiveBody.operator ==(Eventa.Protocol.Invoke.ReceiveBody? left, Eventa.Protocol.Invoke.ReceiveBody? right) -> bool
+static Eventa.Protocol.Invoke.ReceiveErrorBody.operator !=(Eventa.Protocol.Invoke.ReceiveErrorBody? left, Eventa.Protocol.Invoke.ReceiveErrorBody? right) -> bool
+static Eventa.Protocol.Invoke.ReceiveErrorBody.operator ==(Eventa.Protocol.Invoke.ReceiveErrorBody? left, Eventa.Protocol.Invoke.ReceiveErrorBody? right) -> bool
+static Eventa.Protocol.Invoke.SendBody.operator !=(Eventa.Protocol.Invoke.SendBody? left, Eventa.Protocol.Invoke.SendBody? right) -> bool
+static Eventa.Protocol.Invoke.SendBody.operator ==(Eventa.Protocol.Invoke.SendBody? left, Eventa.Protocol.Invoke.SendBody? right) -> bool
+static Eventa.Protocol.Invoke.SendErrorBody.operator !=(Eventa.Protocol.Invoke.SendErrorBody? left, Eventa.Protocol.Invoke.SendErrorBody? right) -> bool
+static Eventa.Protocol.Invoke.SendErrorBody.operator ==(Eventa.Protocol.Invoke.SendErrorBody? left, Eventa.Protocol.Invoke.SendErrorBody? right) -> bool
+static Eventa.Protocol.Invoke.StreamEndBody.operator !=(Eventa.Protocol.Invoke.StreamEndBody? left, Eventa.Protocol.Invoke.StreamEndBody? right) -> bool
+static Eventa.Protocol.Invoke.StreamEndBody.operator ==(Eventa.Protocol.Invoke.StreamEndBody? left, Eventa.Protocol.Invoke.StreamEndBody? right) -> bool

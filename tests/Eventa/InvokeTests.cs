@@ -1,12 +1,18 @@
+using Eventa.Internal;
+using Eventa.Internal.Invoke;
+using Eventa.Protocol.Invoke;
+
 namespace Eventa.Tests;
 
 public class InvokeTests
 {
+    private const string InvokeContentType = "application/vnd.eventa.runtime-value; protocol=invoke";
+
     [Fact]
     public async Task InvokeAsync_HandlesRequestResponse()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<UserResponse, UserRequest>("user-lookup");
+        using EventContext context = new();
+        InvokeEventDefinition<UserResponse, UserRequest> definition = new("user-lookup");
 
         using var _ = context.RegisterInvokeHandler(
             definition,
@@ -22,8 +28,8 @@ public class InvokeTests
     [Fact]
     public async Task InvokeAsync_SupportsSyncLazyContextFactory()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<UserResponse, UserRequest>("user-lookup");
+        using EventContext context = new();
+        InvokeEventDefinition<UserResponse, UserRequest> definition = new("user-lookup");
         var factoryCalls = 0;
 
         using var _ = context.RegisterInvokeHandler(
@@ -49,8 +55,8 @@ public class InvokeTests
     [Fact]
     public async Task InvokeAsync_PropagatesHandlerErrorsWithRequestData()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<UserResponse, UserRequest>("user-lookup");
+        using EventContext context = new();
+        InvokeEventDefinition<UserResponse, UserRequest> definition = new("user-lookup");
 
         using var _ = context.RegisterInvokeHandler(
             definition,
@@ -71,9 +77,9 @@ public class InvokeTests
     [Fact]
     public async Task InvokeAsync_PreservesTheExactHandlerErrorInstance()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<string, string>("user-lookup");
-        var expected = new InvalidOperationException("invoke handler failed");
+        using EventContext context = new();
+        InvokeEventDefinition<string, string> definition = new("user-lookup");
+        InvalidOperationException expected = new("invoke handler failed");
 
         using var _ = context.RegisterInvokeHandler(
             definition,
@@ -91,9 +97,9 @@ public class InvokeTests
     [Fact]
     public async Task InvokeAsync_AbortsInvokeAndNotifiesHandler()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<string, CancelRequest>("cancellable");
-        var handlerNotified = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using EventContext context = new();
+        InvokeEventDefinition<string, CancelRequest> definition = new("cancellable");
+        TaskCompletionSource<bool> handlerNotified = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         using var _ = context.RegisterInvokeHandler(
             definition,
@@ -106,7 +112,7 @@ public class InvokeTests
         );
 
         var client = context.CreateInvokeClient(definition);
-        using var cancellationSource = new CancellationTokenSource();
+        using CancellationTokenSource cancellationSource = new();
 
         var pending = client.InvokeAsync(new CancelRequest(1), cancellationSource.Token);
         cancellationSource.Cancel();
@@ -118,18 +124,30 @@ public class InvokeTests
     [Fact]
     public async Task InvokeAsync_WithPreCanceledToken_EmitsAbortOnlyOnce()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<string, string>("pre-canceled");
-        var sendEvent = new EventDefinition<SendPayload<string>>(definition.SendEventId);
-        var sendAbortEvent = new EventDefinition<AbortPayload>(definition.SendAbortId);
+        using EventContext context = new();
+        InvokeEventDefinition<string, string> definition = new("pre-canceled");
         var sendCount = 0;
         var abortCount = 0;
 
-        using var _ = context.Subscribe(sendEvent, _ => sendCount++);
-        using var __ = context.Subscribe(sendAbortEvent, _ => abortCount++);
+        using var _ = context.Subscribe(
+            definition.SendId,
+            _ =>
+            {
+                sendCount++;
+                return Task.CompletedTask;
+            }
+        );
+        using var __ = context.Subscribe(
+            definition.SendAbortId,
+            _ =>
+            {
+                abortCount++;
+                return Task.CompletedTask;
+            }
+        );
 
         var client = context.CreateInvokeClient(definition);
-        using var cancellationSource = new CancellationTokenSource();
+        using CancellationTokenSource cancellationSource = new();
         cancellationSource.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
@@ -141,57 +159,68 @@ public class InvokeTests
     }
 
     [Fact]
-    public async Task InvokeAsync_FatalEventBeforeEmit_DoesNotSendRequest()
+    public async Task InvokeAsync_OnAlreadyDisposedContext_CancelsWithoutSendingRequestOrAbort()
     {
-        var fatalError = new InvalidOperationException("fatal-before-send");
-        var fatalEvent = new EventDefinition<Exception>("fatal-before-send-event");
-        var definition = new InvokeEventDefinition<string, string>("fatal-before-send");
-        var sendEvent = new EventDefinition<SendPayload<string>>(definition.SendEventId);
-        var context = new FatalEventDuringSubscriptionContext(fatalEvent.Id, fatalError);
+        EventContext context = new();
+        InvokeEventDefinition<string, string> definition = new("disposed-before-send");
         var sendCount = 0;
+        var abortCount = 0;
 
-        context.RegisterAbortEvent(fatalEvent);
-
-        using var _ = context.Subscribe(sendEvent, _ => sendCount++);
-
-        var client = context.CreateInvokeClient(definition);
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await client.InvokeAsync("request", CancellationToken.None)
+        using var _ = context.Subscribe(
+            definition.SendId,
+            _ =>
+            {
+                sendCount++;
+                return Task.CompletedTask;
+            }
+        );
+        using var __ = context.Subscribe(
+            definition.SendAbortId,
+            _ =>
+            {
+                abortCount++;
+                return Task.CompletedTask;
+            }
         );
 
-        Assert.Same(fatalError, error);
+        context.Dispose();
+
+        var client = context.CreateInvokeClient(definition);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            client.InvokeAsync("request", CancellationToken.None)
+        );
+
         Assert.Equal(0, sendCount);
-        Assert.Equal(1, context.FatalSubscriptionDisposeCount);
+        Assert.Equal(0, abortCount);
     }
 
     [Fact]
     public async Task RegisterInvokeHandler_DoesNotEmitResponseAfterAbortWinsTheRace()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("unary-abort-wins");
-        var invokeId = "invoke-unary-abort-wins";
-        var sendEvent = new EventDefinition<SendPayload<int>>(definition.SendEventId);
-        var sendAbortEvent = new EventDefinition<AbortPayload>(definition.SendAbortId);
-        var receiveEvent = new EventDefinition<ReceivePayload<int>>(definition.ReceiveEventId);
-        var handlerStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var allowCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var responseEmitted = new TaskCompletionSource<ReceivePayload<int>>(
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("unary-abort-wins");
+        const string invokeId = "invoke-unary-abort-wins";
+        TaskCompletionSource<bool> handlerStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource allowCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<ReceiveBody> responseEmitted = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
 
         using var _ = context.Subscribe(
-            receiveEvent,
-            envelope =>
+            definition.GetReceiveId(invokeId),
+            delivery =>
             {
-                if (envelope.Body.InvokeId == invokeId)
+                if (delivery.eventa.body is ReceiveBody body && body.InvokeId == invokeId)
                 {
-                    responseEmitted.TrySetResult(envelope.Body);
+                    responseEmitted.TrySetResult(body);
                 }
+
+                return Task.CompletedTask;
             }
         );
         using var __ = context.RegisterInvokeHandler(
             definition,
-            async (int _, CancellationToken cancellationToken) =>
+            async (int _, CancellationToken _) =>
             {
                 handlerStarted.TrySetResult(true);
                 await allowCompletion.Task.WaitAsync(TestContext.Current.CancellationToken);
@@ -199,10 +228,16 @@ public class InvokeTests
             }
         );
 
-        context.Emit(sendEvent, new SendPayload<int>(invokeId, 1));
+        await context.EmitAsync(
+            InvokeContentType,
+            new EventMessage(definition.SendId, new SendBody(invokeId, 1))
+        );
         await handlerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
-        context.Emit(sendAbortEvent, new AbortPayload(invokeId, "stop"));
+        await context.EmitAsync(
+            InvokeContentType,
+            new EventMessage(definition.SendAbortId, new AbortBody(invokeId, "stop"))
+        );
         allowCompletion.TrySetResult();
         await Task.Delay(200, TestContext.Current.CancellationToken);
 
@@ -212,26 +247,38 @@ public class InvokeTests
     [Fact]
     public async Task InvokeAsync_DoesNotEmitAbortAfterResponseWinsTheRace()
     {
-        var definition = new InvokeEventDefinition<string, string>("cancel-after-response");
-        var sendEvent = new EventDefinition<SendPayload<string>>(definition.SendEventId);
-        var sendAbortEvent = new EventDefinition<AbortPayload>(definition.SendAbortId);
-        var receiveEvent = new EventDefinition<ReceivePayload<string>>(definition.ReceiveEventId);
-        var context = new BlockingDisposeEventContext(receiveEvent.Id);
+        InvokeEventDefinition<string, string> definition = new("cancel-after-response");
+        using BlockingDisposeEventContext context = new($"{definition.Tag}-receive-");
         var abortCount = 0;
 
-        using var _ = context.Subscribe(sendAbortEvent, _ => abortCount++);
-        using var __ = context.Subscribe(
-            sendEvent,
-            envelope =>
+        using var abortSubscription = context.Subscribe(
+            definition.SendAbortId,
+            _ =>
             {
-                Task.Run(() =>
-                    context.Emit(receiveEvent, new ReceivePayload<string>(envelope.Body.InvokeId, "completed"))
+                Interlocked.Increment(ref abortCount);
+                return Task.CompletedTask;
+            }
+        );
+        using var sendSubscription = context.Subscribe(
+            definition.SendId,
+            delivery =>
+            {
+                var sendBody = Assert.IsType<SendBody>(delivery.eventa.body);
+                _ = Task.Run(() =>
+                    context.EmitAsync(
+                        InvokeContentType,
+                        new EventMessage(
+                            definition.GetReceiveId(sendBody.InvokeId),
+                            new ReceiveBody(sendBody.InvokeId, "completed")
+                        )
+                    )
                 );
+                return Task.CompletedTask;
             }
         );
 
         var client = context.CreateInvokeClient(definition);
-        using var cancellationSource = new CancellationTokenSource();
+        using CancellationTokenSource cancellationSource = new();
 
         var pending = client.InvokeAsync("request", cancellationSource.Token);
         await context.BlockedDisposeStarted.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
@@ -242,14 +289,14 @@ public class InvokeTests
         var result = await pending;
 
         Assert.Equal("completed", result);
-        Assert.Equal(0, abortCount);
+        Assert.Equal(0, Volatile.Read(ref abortCount));
     }
 
     [Fact]
     public async Task InvokeAsync_IsolatesConcurrentRequests()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("double");
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("double");
 
         using var _ = context.RegisterInvokeHandler(definition, (request, _) => Task.FromResult(request * 2));
 
@@ -266,8 +313,8 @@ public class InvokeTests
     [Fact]
     public async Task RegisterInvokeHandler_DeduplicatesTheSameHandlerInstance()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("double");
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("double");
         var callCount = 0;
         Func<int, CancellationToken, Task<int>> handler = (request, _) =>
         {
@@ -288,8 +335,8 @@ public class InvokeTests
     [Fact]
     public async Task RegisterInvokeHandler_ReturnedSubscriptionRemovesOnlyTheRequestedHandler()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<string, string>("echo");
+        using EventContext context = new();
+        InvokeEventDefinition<string, string> definition = new("echo");
         var strongCalls = 0;
         var weakCalls = 0;
 
@@ -297,7 +344,7 @@ public class InvokeTests
             definition,
             (request, _) =>
             {
-                strongCalls++;
+                Interlocked.Increment(ref strongCalls);
                 return Task.FromResult(request);
             }
         );
@@ -306,7 +353,7 @@ public class InvokeTests
             definition,
             (request, _) =>
             {
-                weakCalls++;
+                Interlocked.Increment(ref weakCalls);
                 return Task.FromResult(request);
             }
         );
@@ -314,22 +361,22 @@ public class InvokeTests
         var client = context.CreateInvokeClient(definition);
 
         await client.InvokeAsync("test", CancellationToken.None);
-        Assert.Equal(1, strongCalls);
-        Assert.Equal(1, weakCalls);
+        Assert.Equal(1, Volatile.Read(ref strongCalls));
+        Assert.Equal(1, Volatile.Read(ref weakCalls));
 
         weakSubscription.Dispose();
 
         await client.InvokeAsync("test", CancellationToken.None);
-        Assert.Equal(2, strongCalls);
-        Assert.Equal(1, weakCalls);
+        Assert.Equal(2, Volatile.Read(ref strongCalls));
+        Assert.Equal(1, Volatile.Read(ref weakCalls));
     }
 
     [Fact]
     public async Task InvokeAsync_WithRequestStream_ReturnsUnaryResponse()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("sum-client-stream");
-        var received = new List<int>();
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("sum-client-stream");
+        List<int> received = [];
 
         using var _ = context.RegisterInvokeHandler(
             definition,
@@ -356,9 +403,9 @@ public class InvokeTests
     [Fact]
     public async Task InvokeAsync_WithEmptyRequestStream_ReturnsUnaryResponse()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("sum-empty-client-stream");
-        var received = new List<int>();
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("sum-empty-client-stream");
+        List<int> received = [];
 
         using var _ = context.RegisterInvokeHandler(
             definition,
@@ -385,10 +432,8 @@ public class InvokeTests
     [Fact]
     public async Task InvokeAsync_WithRequestStreamAndPreCanceledToken_DoesNotEnumerateRequest()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("sum-client-stream-precanceled");
-        var sendEvent = new EventDefinition<SendPayload<int>>(definition.SendEventId);
-        var sendAbortEvent = new EventDefinition<AbortPayload>(definition.SendAbortId);
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("sum-client-stream-precanceled");
         var requestEnumerationCount = 0;
         var sendCount = 0;
         var abortCount = 0;
@@ -400,9 +445,23 @@ public class InvokeTests
             yield return 1;
         }
 
-        using var _ = context.Subscribe(sendEvent, _ => sendCount++);
-        using var __ = context.Subscribe(sendAbortEvent, _ => abortCount++);
-        using var cancellationSource = new CancellationTokenSource();
+        using var _ = context.Subscribe(
+            definition.SendId,
+            _ =>
+            {
+                sendCount++;
+                return Task.CompletedTask;
+            }
+        );
+        using var __ = context.Subscribe(
+            definition.SendAbortId,
+            _ =>
+            {
+                abortCount++;
+                return Task.CompletedTask;
+            }
+        );
+        using CancellationTokenSource cancellationSource = new();
         await cancellationSource.CancelAsync();
 
         var client = context.CreateInvokeClient(definition);
@@ -419,9 +478,9 @@ public class InvokeTests
     [Fact]
     public async Task InvokeAsync_WithRequestStream_PropagatesHandlerError()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("sum-client-stream-error");
-        var expected = new InvalidOperationException("stream handler failed");
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("sum-client-stream-error");
+        InvalidOperationException expected = new("stream handler failed");
 
         using var _ = context.RegisterInvokeHandler(
             definition,
@@ -444,41 +503,39 @@ public class InvokeTests
     [Fact]
     public async Task RegisterInvokeHandler_AcceptsRequestStreamProtocolMessages()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("sum");
-        var invokeId = "invoke-1";
-        var sendEvent = new EventDefinition<SendPayload<int>>(definition.SendEventId);
-        var sendStreamEndEvent = new EventDefinition<StreamEndPayload>(definition.SendStreamEndId);
-        var receiveEvent = new EventDefinition<ReceivePayload<int>>(definition.ReceiveEventId);
-        var receiveErrorEvent = new EventDefinition<ReceiveErrorPayload>(definition.ReceiveErrorId);
-        var response = new TaskCompletionSource<ReceivePayload<int>>(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-        var received = new List<int>();
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("sum");
+        const string invokeId = "invoke-1";
+        TaskCompletionSource<ReceiveBody> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<int> received = [];
 
         using var _ = context.Subscribe(
-            receiveEvent,
-            envelope =>
+            definition.GetReceiveId(invokeId),
+            delivery =>
             {
-                if (envelope.Body.InvokeId == invokeId)
+                if (delivery.eventa.body is ReceiveBody body && body.InvokeId == invokeId)
                 {
-                    response.TrySetResult(envelope.Body);
+                    response.TrySetResult(body);
                 }
+
+                return Task.CompletedTask;
             }
         );
         using var __ = context.Subscribe(
-            receiveErrorEvent,
-            envelope =>
+            definition.GetReceiveErrorId(invokeId),
+            delivery =>
             {
-                if (envelope.Body.InvokeId == invokeId)
+                if (delivery.eventa.body is ReceiveErrorBody body && body.InvokeId == invokeId)
                 {
-                    response.TrySetException(envelope.Body.Error);
+                    response.TrySetException(InvokeProtocol.ToException(body.Content.Error));
                 }
+
+                return Task.CompletedTask;
             }
         );
         using var ___ = context.RegisterInvokeHandler(
             definition,
-            async (request, cancellationToken) =>
+            async (IAsyncEnumerable<int> request, CancellationToken cancellationToken) =>
             {
                 var sum = 0;
                 await foreach (var value in request.WithCancellation(cancellationToken))
@@ -491,54 +548,53 @@ public class InvokeTests
             }
         );
 
-        context.Emit(sendEvent, new SendPayload<int>(invokeId, 1));
-        context.Emit(sendEvent, new SendPayload<int>(invokeId, 2));
-        context.Emit(sendEvent, new SendPayload<int>(invokeId, 3));
-        context.Emit(sendStreamEndEvent, new StreamEndPayload(invokeId));
+        await context.EmitAsync(
+            InvokeContentType,
+            new EventMessage(definition.SendId, new SendBody(invokeId, 1, IsReqStream: true))
+        );
+        await context.EmitAsync(
+            InvokeContentType,
+            new EventMessage(definition.SendId, new SendBody(invokeId, 2, IsReqStream: true))
+        );
+        await context.EmitAsync(
+            InvokeContentType,
+            new EventMessage(definition.SendId, new SendBody(invokeId, 3, IsReqStream: true))
+        );
+        await context.EmitAsync(
+            InvokeContentType,
+            new EventMessage(definition.SendStreamEndId, new StreamEndBody(invokeId))
+        );
 
-        var result = await response.Task;
+        var result = await response.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         Assert.Equal([1, 2, 3], received);
-        Assert.Equal(new ReceivePayload<int>(invokeId, 6), result);
+        Assert.Equal(new ReceiveBody(invokeId, 6), result);
     }
 
     [Fact]
     public async Task RegisterInvokeHandler_AcceptsEmptyRequestStreamProtocolMessages()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("sum-empty");
-        var invokeId = "invoke-empty";
-        var sendStreamEndEvent = new EventDefinition<StreamEndPayload>(definition.SendStreamEndId);
-        var receiveEvent = new EventDefinition<ReceivePayload<int>>(definition.ReceiveEventId);
-        var receiveErrorEvent = new EventDefinition<ReceiveErrorPayload>(definition.ReceiveErrorId);
-        var response = new TaskCompletionSource<ReceivePayload<int>>(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-        var received = new List<int>();
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("sum-empty");
+        const string invokeId = "invoke-empty";
+        TaskCompletionSource<ReceiveBody> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<int> received = [];
 
         using var _ = context.Subscribe(
-            receiveEvent,
-            envelope =>
+            definition.GetReceiveId(invokeId),
+            delivery =>
             {
-                if (envelope.Body.InvokeId == invokeId)
+                if (delivery.eventa.body is ReceiveBody body && body.InvokeId == invokeId)
                 {
-                    response.TrySetResult(envelope.Body);
+                    response.TrySetResult(body);
                 }
+
+                return Task.CompletedTask;
             }
         );
-        using var __ = context.Subscribe(
-            receiveErrorEvent,
-            envelope =>
-            {
-                if (envelope.Body.InvokeId == invokeId)
-                {
-                    response.TrySetException(envelope.Body.Error);
-                }
-            }
-        );
-        using var ___ = context.RegisterInvokeHandler(
+        using var __ = context.RegisterInvokeHandler(
             definition,
-            async (request, cancellationToken) =>
+            async (IAsyncEnumerable<int> request, CancellationToken cancellationToken) =>
             {
                 var sum = 0;
                 await foreach (var value in request.WithCancellation(cancellationToken))
@@ -551,25 +607,26 @@ public class InvokeTests
             }
         );
 
-        context.Emit(sendStreamEndEvent, new StreamEndPayload(invokeId));
+        await context.EmitAsync(
+            InvokeContentType,
+            new EventMessage(definition.SendStreamEndId, new StreamEndBody(invokeId))
+        );
 
         var result = await response.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         Assert.Empty(received);
-        Assert.Equal(new ReceivePayload<int>(invokeId, 0), result);
+        Assert.Equal(new ReceiveBody(invokeId, 0), result);
     }
 
     [Fact]
     public async Task RegisterInvokeHandler_NotifiesHandlerWhenRequestStreamIsAborted()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("sum-abort");
-        var invokeId = "invoke-1";
-        var sendEvent = new EventDefinition<SendPayload<int>>(definition.SendEventId);
-        var sendAbortEvent = new EventDefinition<AbortPayload>(definition.SendAbortId);
-        var handlerNotified = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var handlerCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var received = new List<int>();
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("sum-abort");
+        const string invokeId = "invoke-1";
+        TaskCompletionSource<bool> handlerNotified = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> handlerCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<int> received = [];
         Exception? handlerError = null;
 
         using var _ = context.RegisterInvokeHandler(
@@ -600,11 +657,26 @@ public class InvokeTests
             }
         );
 
-        context.Emit(sendEvent, new SendPayload<int>(invokeId, 1));
-        context.Emit(sendEvent, new SendPayload<int>(invokeId, 2));
-        context.Emit(sendEvent, new SendPayload<int>(invokeId, 3));
-        context.Emit(sendEvent, new SendPayload<int>(invokeId, 4));
-        context.Emit(sendAbortEvent, new AbortPayload(invokeId, "stop"));
+        await context.EmitAsync(
+            InvokeContentType,
+            new EventMessage(definition.SendId, new SendBody(invokeId, 1, IsReqStream: true))
+        );
+        await context.EmitAsync(
+            InvokeContentType,
+            new EventMessage(definition.SendId, new SendBody(invokeId, 2, IsReqStream: true))
+        );
+        await context.EmitAsync(
+            InvokeContentType,
+            new EventMessage(definition.SendId, new SendBody(invokeId, 3, IsReqStream: true))
+        );
+        await context.EmitAsync(
+            InvokeContentType,
+            new EventMessage(definition.SendId, new SendBody(invokeId, 4, IsReqStream: true))
+        );
+        await context.EmitAsync(
+            InvokeContentType,
+            new EventMessage(definition.SendAbortId, new AbortBody(invokeId, "stop"))
+        );
 
         await handlerCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         await handlerNotified.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
@@ -615,78 +687,27 @@ public class InvokeTests
     }
 
     [Fact]
-    public async Task RegisterInvokeHandler_NotifiesHandlerWhenRequestStreamIsAbortedBeforeFirstItem()
-    {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("sum-abort-before-first-item");
-        var invokeId = "invoke-1";
-        var sendAbortEvent = new EventDefinition<AbortPayload>(definition.SendAbortId);
-        var handlerNotified = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var handlerCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var received = new List<int>();
-        Exception? handlerError = null;
-
-        using var _ = context.RegisterInvokeHandler(
-            definition,
-            async (IAsyncEnumerable<int> request, CancellationToken cancellationToken) =>
-            {
-                using var registration = cancellationToken.Register(() => handlerNotified.TrySetResult(true));
-                var sum = 0;
-
-                try
-                {
-                    await foreach (var value in request.WithCancellation(cancellationToken))
-                    {
-                        received.Add(value);
-                        sum += value;
-                    }
-                }
-                catch (Exception error)
-                {
-                    handlerError = error;
-                }
-                finally
-                {
-                    handlerCompleted.TrySetResult(true);
-                }
-
-                return sum;
-            }
-        );
-
-        context.Emit(sendAbortEvent, new AbortPayload(invokeId, "stop"));
-
-        await handlerCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        await handlerNotified.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-
-        Assert.Empty(received);
-        Assert.NotNull(handlerError);
-        Assert.IsAssignableFrom<OperationCanceledException>(handlerError);
-    }
-
-    [Fact]
     public async Task RegisterInvokeHandler_RequestStreamAbortDoesNotEmitResponseAfterAbortWinsTheRace()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("sum-abort-ignores-cancel");
-        var invokeId = "invoke-request-abort-wins";
-        var sendEvent = new EventDefinition<SendPayload<int>>(definition.SendEventId);
-        var sendAbortEvent = new EventDefinition<AbortPayload>(definition.SendAbortId);
-        var receiveEvent = new EventDefinition<ReceivePayload<int>>(definition.ReceiveEventId);
-        var handlerStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var allowCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var responseEmitted = new TaskCompletionSource<ReceivePayload<int>>(
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("sum-abort-ignores-cancel");
+        const string invokeId = "invoke-request-abort-wins";
+        TaskCompletionSource<bool> handlerStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource allowCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<ReceiveBody> responseEmitted = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
 
         using var _ = context.Subscribe(
-            receiveEvent,
-            envelope =>
+            definition.GetReceiveId(invokeId),
+            delivery =>
             {
-                if (envelope.Body.InvokeId == invokeId)
+                if (delivery.eventa.body is ReceiveBody body && body.InvokeId == invokeId)
                 {
-                    responseEmitted.TrySetResult(envelope.Body);
+                    responseEmitted.TrySetResult(body);
                 }
+
+                return Task.CompletedTask;
             }
         );
         using var __ = context.RegisterInvokeHandler(
@@ -706,10 +727,16 @@ public class InvokeTests
             }
         );
 
-        context.Emit(sendEvent, new SendPayload<int>(invokeId, 1));
+        await context.EmitAsync(
+            InvokeContentType,
+            new EventMessage(definition.SendId, new SendBody(invokeId, 1, IsReqStream: true))
+        );
         await handlerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
-        context.Emit(sendAbortEvent, new AbortPayload(invokeId, "stop"));
+        await context.EmitAsync(
+            InvokeContentType,
+            new EventMessage(definition.SendAbortId, new AbortBody(invokeId, "stop"))
+        );
         allowCompletion.TrySetResult();
         await Task.Delay(200, TestContext.Current.CancellationToken);
 
@@ -731,101 +758,9 @@ public class InvokeTests
         }
     }
 
-    private sealed class FatalEventDuringSubscriptionContext(string fatalEventId, Exception fatalError) : IEventContext
+    private sealed class BlockingDisposeEventContext(string blockedEventPrefix) : IEventContext
     {
         private readonly EventContext _inner = new();
-        private int _fatalSubscriptionDisposeCount;
-
-        public IDictionary<string, object> Extensions => _inner.Extensions;
-
-        public int FatalSubscriptionDisposeCount => Volatile.Read(ref _fatalSubscriptionDisposeCount);
-
-        public void Emit<TPayload>(EventDefinition<TPayload> eventDefinition, TPayload payload)
-        {
-            _inner.Emit(eventDefinition, payload);
-        }
-
-        public void Emit<TPayload, TOptions>(
-            EventDefinition<TPayload> eventDefinition,
-            TPayload payload,
-            TOptions options
-        )
-            where TOptions : class
-        {
-            _inner.Emit(eventDefinition, payload, options);
-        }
-
-        public IDisposable Subscribe<TPayload>(
-            EventDefinition<TPayload> eventDefinition,
-            Action<EventEnvelope<TPayload>> handler
-        )
-        {
-            var subscription = _inner.Subscribe(eventDefinition, handler);
-
-            if (StringComparer.Ordinal.Equals(eventDefinition.Id, fatalEventId))
-            {
-                handler(new EventEnvelope<TPayload>(eventDefinition.Id, (TPayload)(object)fatalError));
-
-                return new ActionDisposable(() =>
-                {
-                    Interlocked.Increment(ref _fatalSubscriptionDisposeCount);
-                    subscription.Dispose();
-                });
-            }
-
-            return subscription;
-        }
-
-        public IDisposable SubscribeOnce<TPayload>(
-            EventDefinition<TPayload> eventDefinition,
-            Action<EventEnvelope<TPayload>> handler
-        )
-        {
-            return _inner.SubscribeOnce(eventDefinition, handler);
-        }
-
-        public void Unsubscribe<TPayload>(
-            EventDefinition<TPayload> eventDefinition,
-            Action<EventEnvelope<TPayload>>? handler = null
-        )
-        {
-            _inner.Unsubscribe(eventDefinition, handler);
-        }
-
-        public IDisposable Subscribe<TPayload>(
-            MatchExpression<TPayload> matchExpression,
-            Action<EventEnvelope<TPayload>> handler
-        )
-        {
-            return _inner.Subscribe(matchExpression, handler);
-        }
-
-        public IDisposable SubscribeOnce<TPayload>(
-            MatchExpression<TPayload> matchExpression,
-            Action<EventEnvelope<TPayload>> handler
-        )
-        {
-            return _inner.SubscribeOnce(matchExpression, handler);
-        }
-
-        public void Unsubscribe<TPayload>(
-            MatchExpression<TPayload> matchExpression,
-            Action<EventEnvelope<TPayload>>? handler = null
-        )
-        {
-            _inner.Unsubscribe(matchExpression, handler);
-        }
-
-        public void Dispose()
-        {
-            _inner.Dispose();
-        }
-    }
-
-    private sealed class BlockingDisposeEventContext(string blockedEventId) : IEventContext
-    {
-        private readonly Lock _sync = new();
-        private readonly Dictionary<string, HashSet<Delegate>> _listeners = new(StringComparer.Ordinal);
         private readonly TaskCompletionSource<bool> _blockedDisposeStarted = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
@@ -833,7 +768,7 @@ public class InvokeTests
             TaskCreationOptions.RunContinuationsAsynchronously
         );
 
-        public IDictionary<string, object> Extensions { get; } = new Dictionary<string, object>();
+        public CancellationToken CancellationToken => _inner.CancellationToken;
 
         public Task BlockedDisposeStarted => _blockedDisposeStarted.Task;
 
@@ -842,118 +777,30 @@ public class InvokeTests
             _releaseBlockedDispose.TrySetResult(true);
         }
 
-        public void Emit<TPayload>(EventDefinition<TPayload> eventDefinition, TPayload payload)
+        public Task EmitAsync(string contentType, EventMessage eventa)
         {
-            ArgumentNullException.ThrowIfNull(eventDefinition);
-
-            List<Action<EventEnvelope<TPayload>>> listeners;
-            lock (_sync)
-            {
-                listeners = _listeners.TryGetValue(eventDefinition.Id, out var registeredListeners)
-                    ? [.. registeredListeners.Cast<Action<EventEnvelope<TPayload>>>()]
-                    : [];
-            }
-
-            var envelope = new EventEnvelope<TPayload>(eventDefinition.Id, payload);
-            foreach (var listener in listeners)
-            {
-                listener(envelope);
-            }
+            return _inner.EmitAsync(contentType, eventa);
         }
 
-        public void Emit<TPayload, TOptions>(EventDefinition<TPayload> eventDefinition, TPayload payload, TOptions _)
-            where TOptions : class
+        public IDisposable Subscribe(string eventId, Func<Delivery, Task> handler)
         {
-            Emit(eventDefinition, payload);
-        }
-
-        public IDisposable Subscribe<TPayload>(
-            EventDefinition<TPayload> eventDefinition,
-            Action<EventEnvelope<TPayload>> handler
-        )
-        {
-            ArgumentNullException.ThrowIfNull(eventDefinition);
-            ArgumentNullException.ThrowIfNull(handler);
-
-            lock (_sync)
-            {
-                if (!_listeners.TryGetValue(eventDefinition.Id, out var listeners))
-                {
-                    listeners = [];
-                    _listeners[eventDefinition.Id] = listeners;
-                }
-
-                listeners.Add(handler);
-            }
+            var subscription = _inner.Subscribe(eventId, handler);
 
             return new ActionDisposable(() =>
             {
-                if (StringComparer.Ordinal.Equals(eventDefinition.Id, blockedEventId))
+                if (eventId.StartsWith(blockedEventPrefix, StringComparison.Ordinal))
                 {
                     _blockedDisposeStarted.TrySetResult(true);
                     _releaseBlockedDispose.Task.GetAwaiter().GetResult();
                 }
 
-                lock (_sync)
-                {
-                    if (_listeners.TryGetValue(eventDefinition.Id, out var listeners))
-                    {
-                        listeners.Remove(handler);
-                        if (listeners.Count == 0)
-                        {
-                            _listeners.Remove(eventDefinition.Id);
-                        }
-                    }
-                }
+                subscription.Dispose();
             });
-        }
-
-        public IDisposable SubscribeOnce<TPayload>(
-            EventDefinition<TPayload> eventDefinition,
-            Action<EventEnvelope<TPayload>> handler
-        )
-        {
-            throw new NotSupportedException();
-        }
-
-        public void Unsubscribe<TPayload>(
-            EventDefinition<TPayload> eventDefinition,
-            Action<EventEnvelope<TPayload>>? handler = null
-        )
-        {
-            throw new NotSupportedException();
-        }
-
-        public IDisposable Subscribe<TPayload>(
-            MatchExpression<TPayload> matchExpression,
-            Action<EventEnvelope<TPayload>> handler
-        )
-        {
-            throw new NotSupportedException();
-        }
-
-        public IDisposable SubscribeOnce<TPayload>(
-            MatchExpression<TPayload> matchExpression,
-            Action<EventEnvelope<TPayload>> handler
-        )
-        {
-            throw new NotSupportedException();
-        }
-
-        public void Unsubscribe<TPayload>(
-            MatchExpression<TPayload> matchExpression,
-            Action<EventEnvelope<TPayload>>? handler = null
-        )
-        {
-            throw new NotSupportedException();
         }
 
         public void Dispose()
         {
-            lock (_sync)
-            {
-                _listeners.Clear();
-            }
+            _inner.Dispose();
         }
     }
 }

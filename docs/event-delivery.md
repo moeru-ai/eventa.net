@@ -41,15 +41,17 @@ await next.AcceptAsync(original.Forward());
 
 `Delivery.Create` generates a new delivery ID and starts with 32 hops. When you only
 need to publish locally, `EventContext.EmitAsync(contentType, eventa)` creates and submits
-a delivery for you. To submit an existing envelope, implement `IDeliveryData` and pass
-it to `Delivery.Restore`. Restore validates the routing fields and preserves their values.
-Your application chooses the target and can check its cancellation token before submission.
+a delivery for you. To submit an existing envelope, implement `Eventa.Protocol.IDeliveryData`
+and pass it to `Delivery.Restore`. Restore validates the routing fields and preserves their
+values. Your application chooses the target and can check its cancellation token before
+submission.
 
-Use the concrete `EventContext` for Delivery subscriptions and local emission, and
-`IDeliveryTarget` to pass around the ability to submit existing deliveries. Delivery
-dispatch selects listeners registered through the string-based `Subscribe` overload.
-The current generic `IEventContext` overloads, Invoke clients, and Channels adapter
-still use typed envelopes.
+Use `IEventContext` (or the concrete `EventContext`) for application-facing emission,
+subscriptions, and context lifetime (`CancellationToken`), and `IDeliveryTarget` to
+pass around the ability to submit existing deliveries. `IEventContext` intentionally
+does not inherit `IDeliveryTarget`. Invoke clients and handlers (`EventInvoke`) run
+directly on `Delivery`, gating `Eventa.Protocol.Invoke` control frames on the semantic
+Media Type parameter `protocol=invoke`.
 
 ## Understand completion and duplicates
 

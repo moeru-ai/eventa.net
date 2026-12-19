@@ -1,3 +1,5 @@
+using Eventa.Protocol;
+
 namespace Eventa.Tests;
 
 internal sealed record DeliveryInput(
