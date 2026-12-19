@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-This is a .NET 10 solution centered on `Eventa.slnx`. The `src/Eventa.csproj` project publishes the `Eventa` package, with core library code in `src/Eventa` and the System.Threading.Channels adapter in `src/Eventa.Adapters/Channels`. Tests share the `tests/Eventa.Tests.csproj` project and mirror that module layout under `tests`. `examples/Eventa.Example` is the console sample used to validate public API ergonomics. Design notes and RFCs belong in `docs`.
+This is a .NET 10 solution centered on `Eventa.slnx`. The `src/Eventa.csproj` project publishes the `Eventa` package, with core Delivery and Invoke library code in `src/Eventa`. Tests live in `tests/Eventa.Tests.csproj` and mirror that layout under `tests/Eventa`. `examples/Eventa.Example` is the console sample used to validate public API ergonomics. Design notes, research specs, and RFCs belong in `docs`.
 
 Builds write to each project's `bin/` and `obj/` directories. The publish workflow writes NuGet packages to `artifacts/package/`. Treat these directories as generated output.
 
@@ -21,7 +21,7 @@ Restore first, build the full solution, then run the xUnit test project. This re
 
 ## Coding Style & Naming Conventions
 
-Follow `.editorconfig`: spaces only, 4-space indentation for C#, 2-space indentation for project/XML/JSON files. C# uses nullable reference types and implicit usings. Prefer explicit types over `var`, file-scoped namespaces, sorted `System` usings first, and static local functions where practical. Public types, methods, and properties use PascalCase. Interfaces use `I` + PascalCase, and type parameters use `T` + PascalCase. Preserve the protocol's camelCase property names on `EventMessage`, `IDeliveryData`, and `Delivery`.
+Follow `.editorconfig`: spaces only, 4-space indentation for C#, 2-space indentation for project/XML/JSON files. C# uses nullable reference types and implicit usings. Use `var` whenever the compiler can infer a local variable's type; write explicit types for target-typed expressions such as `new()`, `[]`, or `null`. Prefer file-scoped namespaces, sorted `System` usings first, and static local functions where practical. Public types, methods, and properties use PascalCase. Interfaces use `I` + PascalCase, and type parameters use `T` + PascalCase. Preserve the protocol's camelCase property names on `EventMessage`, `IDeliveryData`, and `Delivery`.
 
 An `if` with no `else` may go on one line without braces when it fits the configured line length and its body is a single jump statement of the form `return;`, `return` with a simple expression, `continue;`, or `break;`. Use braces for other control flow.
 

@@ -1,9 +1,8 @@
 <Project>
   <PropertyGroup>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
     <VersionPrefix>0.1.0</VersionPrefix>
     <VersionSuffix>preview.3</VersionSuffix>
-    <!-- This repository still exercises the typed APIs while migration is in progress. -->
-    <NoWarn>$(NoWarn);EVENTA001</NoWarn>
   </PropertyGroup>
 </Project>

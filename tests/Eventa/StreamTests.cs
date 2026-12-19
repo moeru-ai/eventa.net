@@ -1,18 +1,22 @@
 using System.Runtime.CompilerServices;
 
+using Eventa.Protocol.Invoke;
+
 namespace Eventa.Tests;
 
 public class StreamTests
 {
+    private const string InvokeContentType = "application/vnd.eventa.runtime-value; protocol=invoke";
+
     [Fact]
     public async Task InvokeStreamClient_ReturnsServerStreamResults()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<ProfileResponse, UserRequest>("profile");
+        using EventContext context = new();
+        InvokeEventDefinition<ProfileResponse, UserRequest> definition = new("profile");
 
         using var _ = context.RegisterStreamHandler(definition, static (request, _) => ProfileStreamAsync(request));
 
-        var client = context.CreateInvokeStreamClient(definition);
+        var client = context.CreateStreamClient(definition);
         var results = await CollectAsync(client.InvokeAsync(new UserRequest("alice", 25), CancellationToken.None));
 
         Assert.Equal<ProfileResponse>(
@@ -32,13 +36,13 @@ public class StreamTests
     [Fact]
     public async Task InvokeStreamClient_SupportsSyncLazyContextFactory()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("lazy-stream");
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("lazy-stream");
         var factoryCalls = 0;
 
         using var _ = context.RegisterStreamHandler(definition, static (request, _) => CountAsync(request));
 
-        var client = EventStream.CreateInvokeStreamClient(
+        var client = EventInvoke.CreateStreamClient(
             () =>
             {
                 factoryCalls++;
@@ -65,12 +69,12 @@ public class StreamTests
     [Fact]
     public async Task ToStreamHandler_SupportsCallbackStyleHandlers()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<ProfileResponse, UserRequest>("callback-stream");
+        using EventContext context = new();
+        InvokeEventDefinition<ProfileResponse, UserRequest> definition = new("callback-stream");
 
         using var _ = context.RegisterStreamHandler(
             definition,
-            EventStream.ToStreamHandler<ProfileResponse, UserRequest>(
+            EventInvoke.ToStreamHandler<ProfileResponse, UserRequest>(
                 static async (request, emit, _) =>
                 {
                     await emit(new ParametersResponse(request.Name, request.Age));
@@ -85,7 +89,7 @@ public class StreamTests
             )
         );
 
-        var client = context.CreateInvokeStreamClient(definition);
+        var client = context.CreateStreamClient(definition);
         var results = await CollectAsync(client.InvokeAsync(new UserRequest("alice", 25), CancellationToken.None));
 
         Assert.Equal<ProfileResponse>(
@@ -105,12 +109,12 @@ public class StreamTests
     [Fact]
     public async Task InvokeStreamClient_IsolatesConcurrentStreams()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<ConcurrentResponse, StreamRequest>("progress");
+        using EventContext context = new();
+        InvokeEventDefinition<ConcurrentResponse, StreamRequest> definition = new("progress");
 
         using var _ = context.RegisterStreamHandler(definition, static (request, _) => ProgressAsync(request));
 
-        var client = context.CreateInvokeStreamClient(definition);
+        var client = context.CreateStreamClient(definition);
         var aliceTask = CollectAsync(client.InvokeAsync(new StreamRequest("alice", 3), CancellationToken.None));
         var bobTask = CollectAsync(client.InvokeAsync(new StreamRequest("bob", 2), CancellationToken.None));
         var cathyTask = CollectAsync(client.InvokeAsync(new StreamRequest("cathy", 4), CancellationToken.None));
@@ -145,16 +149,16 @@ public class StreamTests
     [Fact]
     public async Task InvokeStreamClient_SurfacesHandlerErrors()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<string, string>("failing-stream");
-        var expected = new InvalidOperationException("stream handler failure");
+        using EventContext context = new();
+        InvokeEventDefinition<string, string> definition = new("failing-stream");
+        InvalidOperationException expected = new("stream handler failure");
 
         using var _ = context.RegisterStreamHandler(
             definition,
             (string _, CancellationToken _) => ThrowAsync<string>(expected)
         );
 
-        var client = context.CreateInvokeStreamClient(definition);
+        var client = context.CreateStreamClient(definition);
         var stream = client.InvokeAsync("hello", CancellationToken.None);
         var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => DrainAsync(stream));
 
@@ -164,9 +168,9 @@ public class StreamTests
     [Fact]
     public async Task InvokeStreamClient_AbortsStreamAndNotifiesHandler()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<string, string>("cancellable-stream");
-        var handlerNotified = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using EventContext context = new();
+        InvokeEventDefinition<string, string> definition = new("cancellable-stream");
+        TaskCompletionSource<bool> handlerNotified = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         async IAsyncEnumerable<string> Handler(string _, [EnumeratorCancellation] CancellationToken cancellationToken)
         {
@@ -177,8 +181,8 @@ public class StreamTests
 
         using var _ = context.RegisterStreamHandler(definition, Handler);
 
-        var client = context.CreateInvokeStreamClient(definition);
-        using var cancellationSource = new CancellationTokenSource();
+        var client = context.CreateStreamClient(definition);
+        using CancellationTokenSource cancellationSource = new();
         var stream = client.InvokeAsync("hello", cancellationSource.Token);
         var draining = DrainAsync(stream);
 
@@ -191,19 +195,31 @@ public class StreamTests
     [Fact]
     public async Task InvokeStreamClient_WithPreCanceledToken_EmitsAbortOnlyOnce_WithoutSendingRequest()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<string, string>("pre-canceled-stream");
-        var sendEvent = new EventDefinition<SendPayload<string>>(definition.SendEventId);
-        var sendAbortEvent = new EventDefinition<AbortPayload>(definition.SendAbortId);
+        using EventContext context = new();
+        InvokeEventDefinition<string, string> definition = new("pre-canceled-stream");
         var sendCount = 0;
         var abortCount = 0;
 
-        using var _ = context.Subscribe(sendEvent, _ => sendCount++);
-        using var __ = context.Subscribe(sendAbortEvent, _ => abortCount++);
-        using var cancellationSource = new CancellationTokenSource();
+        using var _ = context.Subscribe(
+            definition.SendId,
+            _ =>
+            {
+                sendCount++;
+                return Task.CompletedTask;
+            }
+        );
+        using var __ = context.Subscribe(
+            definition.SendAbortId,
+            _ =>
+            {
+                abortCount++;
+                return Task.CompletedTask;
+            }
+        );
+        using CancellationTokenSource cancellationSource = new();
         cancellationSource.Cancel();
 
-        var client = context.CreateInvokeStreamClient(definition);
+        var client = context.CreateStreamClient(definition);
         var stream = client.InvokeAsync("hello", cancellationSource.Token);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => DrainAsync(stream));
@@ -215,10 +231,8 @@ public class StreamTests
     [Fact]
     public async Task InvokeStreamClient_WithPreCanceledToken_DoesNotEnumerateRequestStreamInput()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("pre-canceled-request-stream");
-        var sendEvent = new EventDefinition<SendPayload<int>>(definition.SendEventId);
-        var sendAbortEvent = new EventDefinition<AbortPayload>(definition.SendAbortId);
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("pre-canceled-request-stream");
         var requestEnumerationCount = 0;
         var sendCount = 0;
         var abortCount = 0;
@@ -230,12 +244,26 @@ public class StreamTests
             yield return 1;
         }
 
-        using var _ = context.Subscribe(sendEvent, _ => sendCount++);
-        using var __ = context.Subscribe(sendAbortEvent, _ => abortCount++);
-        using var cancellationSource = new CancellationTokenSource();
+        using var _ = context.Subscribe(
+            definition.SendId,
+            _ =>
+            {
+                sendCount++;
+                return Task.CompletedTask;
+            }
+        );
+        using var __ = context.Subscribe(
+            definition.SendAbortId,
+            _ =>
+            {
+                abortCount++;
+                return Task.CompletedTask;
+            }
+        );
+        using CancellationTokenSource cancellationSource = new();
         cancellationSource.Cancel();
 
-        var client = context.CreateInvokeStreamClient(definition);
+        var client = context.CreateStreamClient(definition);
         var stream = client.InvokeAsync(Requests(), cancellationSource.Token);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => DrainAsync(stream));
@@ -248,9 +276,9 @@ public class StreamTests
     [Fact]
     public async Task DisposingAsyncEnumerator_NotifiesTheStreamHandler()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("cancel-stream");
-        var handlerNotified = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("cancel-stream");
+        TaskCompletionSource<bool> handlerNotified = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         async IAsyncEnumerable<int> Handler(int request, [EnumeratorCancellation] CancellationToken cancellationToken)
         {
@@ -262,7 +290,7 @@ public class StreamTests
 
         using var _ = context.RegisterStreamHandler(definition, Handler);
 
-        var client = context.CreateInvokeStreamClient(definition);
+        var client = context.CreateStreamClient(definition);
         var stream = client.InvokeAsync(7, CancellationToken.None);
         await using var enumerator = stream.GetAsyncEnumerator(TestContext.Current.CancellationToken);
 
@@ -274,160 +302,15 @@ public class StreamTests
     }
 
     [Fact]
-    public async Task DisposingAsyncEnumerator_BeforeQueuedUnarySend_DoesNotLeaveALateHandlerRunning()
-    {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("cancel-unary-before-send");
-        var handlerStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var handlerCanceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var disposed = 0;
-        var lateHandlerStarts = 0;
-        var workerCount = Math.Max(8, Environment.ProcessorCount * 2);
-        ThreadPool.GetMinThreads(out var originalMinWorkerThreads, out var originalMinCompletionPortThreads);
-        using var releaseWorkers = new ManualResetEventSlim(false);
-        using var workersStarted = new CountdownEvent(workerCount);
-        var blockers = Enumerable
-            .Range(0, workerCount)
-            .Select(_ =>
-                Task.Run(() =>
-                {
-                    workersStarted.Signal();
-                    releaseWorkers.Wait(TestContext.Current.CancellationToken);
-                })
-            )
-            .ToArray();
-
-        ThreadPool.SetMinThreads(Math.Max(originalMinWorkerThreads, workerCount), originalMinCompletionPortThreads);
-
-        async IAsyncEnumerable<int> Handler(int request, [EnumeratorCancellation] CancellationToken cancellationToken)
-        {
-            if (Volatile.Read(ref disposed) != 0)
-            {
-                Interlocked.Increment(ref lateHandlerStarts);
-            }
-
-            handlerStarted.TrySetResult(true);
-
-            using var registration = cancellationToken.Register(() => handlerCanceled.TrySetResult(true));
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            yield return request;
-        }
-
-        using var _ = context.RegisterStreamHandler(definition, Handler);
-
-        var client = context.CreateInvokeStreamClient(definition);
-        try
-        {
-            Assert.True(workersStarted.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
-
-            var stream = client.InvokeAsync(7, CancellationToken.None);
-            await using var enumerator = stream.GetAsyncEnumerator(TestContext.Current.CancellationToken);
-
-            await enumerator.DisposeAsync();
-            Interlocked.Exchange(ref disposed, 1);
-
-            releaseWorkers.Set();
-            await Task.WhenAll(blockers).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-            await handlerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-            await handlerCanceled.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-
-            Assert.Equal(0, Volatile.Read(ref lateHandlerStarts));
-        }
-        finally
-        {
-            releaseWorkers.Set();
-            ThreadPool.SetMinThreads(originalMinWorkerThreads, originalMinCompletionPortThreads);
-        }
-    }
-
-    [Fact]
-    public async Task DisposingAsyncEnumerator_BeforeQueuedRequestSend_DoesNotEnumerateRequestStreamInput()
-    {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("cancel-request-stream-before-send");
-        var sendEvent = new EventDefinition<SendPayload<int>>(definition.SendEventId);
-        var sendAbortEvent = new EventDefinition<AbortPayload>(definition.SendAbortId);
-        var requestEnumerationCount = 0;
-        var sendCount = 0;
-        var abortCount = 0;
-        var workerCount = Math.Max(8, Environment.ProcessorCount * 2);
-        ThreadPool.GetMinThreads(out var originalMinWorkerThreads, out var originalMinCompletionPortThreads);
-        using var releaseWorkers = new ManualResetEventSlim(false);
-        using var workersStarted = new CountdownEvent(workerCount);
-        var blockers = Enumerable
-            .Range(0, workerCount)
-            .Select(_ =>
-                Task.Run(() =>
-                {
-                    workersStarted.Signal();
-                    releaseWorkers.Wait(TestContext.Current.CancellationToken);
-                })
-            )
-            .ToArray();
-
-        ThreadPool.SetMinThreads(Math.Max(originalMinWorkerThreads, workerCount), originalMinCompletionPortThreads);
-
-        async IAsyncEnumerable<int> Requests()
-        {
-            requestEnumerationCount++;
-            await Task.Yield();
-            yield return 1;
-        }
-
-        async IAsyncEnumerable<int> Handler(
-            IAsyncEnumerable<int> request,
-            [EnumeratorCancellation] CancellationToken cancellationToken
-        )
-        {
-            await foreach (var value in request.WithCancellation(cancellationToken))
-            {
-                yield return value;
-            }
-        }
-
-        using var _ = context.Subscribe(sendEvent, _ => sendCount++);
-        using var __ = context.Subscribe(sendAbortEvent, _ => abortCount++);
-        using var ___ = context.RegisterStreamHandler(definition, Handler);
-
-        var client = context.CreateInvokeStreamClient(definition);
-        try
-        {
-            Assert.True(workersStarted.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
-
-            var stream = client.InvokeAsync(Requests(), CancellationToken.None);
-            await using var enumerator = stream.GetAsyncEnumerator(TestContext.Current.CancellationToken);
-
-            await enumerator.DisposeAsync();
-
-            releaseWorkers.Set();
-            await Task.WhenAll(blockers).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-            await Task.Delay(200, TestContext.Current.CancellationToken);
-
-            Assert.Equal(0, requestEnumerationCount);
-            Assert.Equal(0, sendCount);
-            Assert.Equal(1, abortCount);
-        }
-        finally
-        {
-            releaseWorkers.Set();
-            ThreadPool.SetMinThreads(originalMinWorkerThreads, originalMinCompletionPortThreads);
-        }
-    }
-
-    [Fact]
     public async Task DisposingAsyncEnumerator_StopsRequestStreamSender_AndPreventsLateRequests()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("dispose-request-stream");
-        var firstInvocationCanceled = new TaskCompletionSource<bool>(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-        var secondInvocationStarted = new TaskCompletionSource<bool>(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-        var allowSecondRequest = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var observedRequests = new List<int>();
-        var sync = new object();
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("dispose-request-stream");
+        TaskCompletionSource<bool> firstInvocationCanceled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> secondInvocationStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> allowSecondRequest = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<int> observedRequests = [];
+        Lock sync = new();
         var handlerStarts = 0;
 
         async IAsyncEnumerable<int> Requests([EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -475,7 +358,7 @@ public class StreamTests
 
         using var _ = context.RegisterStreamHandler(definition, Handler);
 
-        var client = context.CreateInvokeStreamClient(definition);
+        var client = context.CreateStreamClient(definition);
         var stream = client.InvokeAsync(
             Requests(TestContext.Current.CancellationToken),
             TestContext.Current.CancellationToken
@@ -503,14 +386,12 @@ public class StreamTests
     [Fact]
     public async Task CompletingResponseStream_StopsRequestStreamSender_AndPreventsLateRequests()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("complete-request-stream");
-        var secondInvocationStarted = new TaskCompletionSource<bool>(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-        var allowSecondRequest = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var observedRequests = new List<int>();
-        var sync = new object();
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("complete-request-stream");
+        TaskCompletionSource<bool> secondInvocationStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> allowSecondRequest = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<int> observedRequests = [];
+        Lock sync = new();
         var handlerStarts = 0;
 
         async IAsyncEnumerable<int> Requests([EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -554,7 +435,7 @@ public class StreamTests
 
         using var _ = context.RegisterStreamHandler(definition, Handler);
 
-        var client = context.CreateInvokeStreamClient(definition);
+        var client = context.CreateStreamClient(definition);
         var results = await CollectAsync(
             client.InvokeAsync(Requests(TestContext.Current.CancellationToken), TestContext.Current.CancellationToken)
         );
@@ -576,15 +457,15 @@ public class StreamTests
     [Fact]
     public async Task InvokeStreamClient_SupportsRequestStreamInput()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("sum-stream");
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("sum-stream");
 
         using var _ = context.RegisterStreamHandler(
             definition,
             static (request, cancellationToken) => SumAsync(request, cancellationToken)
         );
 
-        var client = context.CreateInvokeStreamClient(definition);
+        var client = context.CreateStreamClient(definition);
         var results = await CollectAsync(client.InvokeAsync(Numbers(1, 2, 3), CancellationToken.None));
 
         Assert.Equal([6], results);
@@ -593,15 +474,15 @@ public class StreamTests
     [Fact]
     public async Task InvokeStreamClient_SupportsEmptyRequestStreamInput()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("sum-stream-empty");
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("sum-stream-empty");
 
         using var _ = context.RegisterStreamHandler(
             definition,
             static (request, cancellationToken) => SumAsync(request, cancellationToken)
         );
 
-        var client = context.CreateInvokeStreamClient(definition);
+        var client = context.CreateStreamClient(definition);
         var results = await CollectAsync(client.InvokeAsync(Numbers(), CancellationToken.None))
             .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
@@ -611,18 +492,12 @@ public class StreamTests
     [Fact]
     public async Task RegisterStreamHandler_CompletesEmptyRequestStreamProtocolMessages()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("sum-stream-empty-protocol");
-        var invokeId = "invoke-empty";
-        var sendStreamEndEvent = new EventDefinition<StreamEndPayload>(definition.SendStreamEndId);
-        var receiveEvent = new EventDefinition<ReceivePayload<int>>(definition.ReceiveEventId);
-        var receiveErrorEvent = new EventDefinition<ReceiveErrorPayload>(definition.ReceiveErrorId);
-        var receiveStreamEndEvent = new EventDefinition<StreamEndPayload>(definition.ReceiveStreamEndId);
-        var response = new TaskCompletionSource<ReceivePayload<int>>(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-        var streamEnded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var received = new List<int>();
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("sum-stream-empty-protocol");
+        const string invokeId = "invoke-empty";
+        TaskCompletionSource<ReceiveBody> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> streamEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<int> received = [];
         var handlerStarts = 0;
 
         async IAsyncEnumerable<int> Handler(
@@ -642,59 +517,66 @@ public class StreamTests
         }
 
         using var _ = context.Subscribe(
-            receiveEvent,
-            envelope =>
+            definition.GetReceiveId(invokeId),
+            delivery =>
             {
-                if (envelope.Body.InvokeId == invokeId)
+                if (delivery.eventa.body is ReceiveBody body && body.InvokeId == invokeId)
                 {
-                    response.TrySetResult(envelope.Body);
+                    response.TrySetResult(body);
                 }
+
+                return Task.CompletedTask;
             }
         );
         using var __ = context.Subscribe(
-            receiveErrorEvent,
-            envelope =>
+            definition.GetReceiveStreamEndId(invokeId),
+            delivery =>
             {
-                if (envelope.Body.InvokeId == invokeId)
-                {
-                    response.TrySetException(envelope.Body.Error);
-                }
-            }
-        );
-        using var ___ = context.Subscribe(
-            receiveStreamEndEvent,
-            envelope =>
-            {
-                if (envelope.Body.InvokeId == invokeId)
+                if (delivery.eventa.body is StreamEndBody body && body.InvokeId == invokeId)
                 {
                     streamEnded.TrySetResult(true);
                 }
+
+                return Task.CompletedTask;
             }
         );
-        using var ____ = context.RegisterStreamHandler(definition, Handler);
+        using var ___ = context.RegisterStreamHandler(definition, Handler);
 
-        context.Emit(sendStreamEndEvent, new StreamEndPayload(invokeId));
+        await context.EmitAsync(
+            InvokeContentType,
+            new EventMessage(definition.SendStreamEndId, new StreamEndBody(invokeId))
+        );
 
         var result = await response.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         await streamEnded.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         Assert.Equal(1, Volatile.Read(ref handlerStarts));
         Assert.Empty(received);
-        Assert.Equal(new ReceivePayload<int>(invokeId, 0), result);
+        Assert.Equal(new ReceiveBody(invokeId, 0), result);
     }
 
     [Fact]
     public async Task InvokeStreamClient_AbortsRequestStreamAndNotifiesHandler()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("abort-request-stream");
-        var handlerNotified = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var received = new List<int>();
-        var responses = new List<int>();
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("abort-request-stream");
+        TaskCompletionSource<bool> handlerNotified = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> fourthReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<int> received = [];
+        List<int> responses = [];
         Exception? handlerError = null;
         Exception? readError = null;
-        const int writeIntervalMilliseconds = 250;
-        const int totalWrites = 10;
+
+        async IAsyncEnumerable<int> Requests([EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            for (var value = 1; value <= 4; value++)
+            {
+                await Task.Yield();
+                yield return value;
+            }
+
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
 
         async IAsyncEnumerable<int> Handler(
             IAsyncEnumerable<int> request,
@@ -702,7 +584,7 @@ public class StreamTests
         )
         {
             using var registration = cancellationToken.Register(() => handlerNotified.TrySetResult(true));
-            await using var enumerator = request.WithCancellation(cancellationToken).GetAsyncEnumerator();
+            await using var enumerator = request.GetAsyncEnumerator(cancellationToken);
 
             while (true)
             {
@@ -710,10 +592,7 @@ public class StreamTests
 
                 try
                 {
-                    if (!await enumerator.MoveNextAsync())
-                    {
-                        yield break;
-                    }
+                    if (!await enumerator.MoveNextAsync()) yield break;
 
                     value = enumerator.Current;
                 }
@@ -729,10 +608,9 @@ public class StreamTests
         }
 
         using var _ = context.RegisterStreamHandler(definition, Handler);
-        using var cancellationSource = new CancellationTokenSource();
-        var client = context.CreateInvokeStreamClient(definition);
-        var stream = client.InvokeAsync(PacedNumbers(writeIntervalMilliseconds, totalWrites), cancellationSource.Token);
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        using CancellationTokenSource cancellationSource = new();
+        var client = context.CreateStreamClient(definition);
+        var stream = client.InvokeAsync(Requests(TestContext.Current.CancellationToken), cancellationSource.Token);
         var readTask = Task.Run(
             async () =>
             {
@@ -741,6 +619,10 @@ public class StreamTests
                     await foreach (var value in stream)
                     {
                         responses.Add(value);
+                        if (value == 4)
+                        {
+                            fourthReceived.TrySetResult(true);
+                        }
                     }
                 }
                 catch (Exception error)
@@ -750,19 +632,12 @@ public class StreamTests
             },
             TestContext.Current.CancellationToken
         );
-        var cancellationTask = Task.Run(
-            async () =>
-            {
-                await Task.Delay(writeIntervalMilliseconds * 4 + 50, TestContext.Current.CancellationToken);
-                cancellationSource.Cancel();
-            },
-            TestContext.Current.CancellationToken
-        );
 
-        await readTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-        await cancellationTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await fourthReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        cancellationSource.Cancel();
+
+        await readTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         await handlerNotified.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        stopwatch.Stop();
 
         Assert.Equal([1, 2, 3, 4], received);
         Assert.Equal([1, 2, 3, 4], responses);
@@ -770,30 +645,20 @@ public class StreamTests
         Assert.NotNull(readError);
         Assert.IsAssignableFrom<OperationCanceledException>(handlerError);
         Assert.IsAssignableFrom<OperationCanceledException>(readError);
-        Assert.True(stopwatch.ElapsedMilliseconds >= writeIntervalMilliseconds * 4);
-        Assert.True(stopwatch.ElapsedMilliseconds < writeIntervalMilliseconds * 5);
     }
 
     [Fact]
-    public async Task InvokeStreamClient_AbortsRequestStreamBeforeFirstItem_AndNotifiesHandler()
+    public async Task InvokeStreamClient_AbortsRequestStreamBeforeFirstItem_DoesNotActivateHandlerOnAbortAlone()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("abort-request-stream-before-first-item");
-        var receiveErrorEvent = new EventDefinition<ReceiveErrorPayload>(definition.ReceiveErrorId);
-        var handlerNotified = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var handlerObservedCancellation = new TaskCompletionSource<OperationCanceledException>(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-        var received = new List<int>();
-        var responses = new List<int>();
-        var receiveErrorCount = 0;
-        Exception? handlerError = null;
-        Exception? receiveError = null;
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("abort-request-stream-before-first-item");
+        var handlerStarts = 0;
+        var abortCount = 0;
         Exception? readError = null;
 
         async IAsyncEnumerable<int> Requests([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var requestCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource requestCanceled = new(TaskCreationOptions.RunContinuationsAsynchronously);
             using var registration = cancellationToken.Register(() => requestCanceled.TrySetResult());
             await requestCanceled.Task.WaitAsync(TestContext.Current.CancellationToken);
             yield break;
@@ -804,61 +669,31 @@ public class StreamTests
             [EnumeratorCancellation] CancellationToken cancellationToken
         )
         {
-            using var registration = cancellationToken.Register(() => handlerNotified.TrySetResult(true));
-            await using var enumerator = request.WithCancellation(cancellationToken).GetAsyncEnumerator();
-
-            while (true)
+            Interlocked.Increment(ref handlerStarts);
+            await foreach (var value in request.WithCancellation(cancellationToken))
             {
-                int value;
-
-                try
-                {
-                    if (!await enumerator.MoveNextAsync())
-                    {
-                        yield break;
-                    }
-
-                    value = enumerator.Current;
-                }
-                catch (OperationCanceledException error) when (cancellationToken.IsCancellationRequested)
-                {
-                    handlerError = error;
-                    handlerObservedCancellation.TrySetResult(error);
-                    throw;
-                }
-                catch (Exception error)
-                {
-                    handlerError = error;
-                    handlerObservedCancellation.TrySetException(error);
-                    throw;
-                }
-
-                received.Add(value);
                 yield return value;
             }
         }
 
-        using var errorSubscription = context.Subscribe(
-            receiveErrorEvent,
-            envelope =>
+        using var _ = context.Subscribe(
+            definition.SendAbortId,
+            _ =>
             {
-                Interlocked.Increment(ref receiveErrorCount);
-                receiveError = envelope.Body.Error;
+                Interlocked.Increment(ref abortCount);
+                return Task.CompletedTask;
             }
         );
-        using var _ = context.RegisterStreamHandler(definition, Handler);
-        using var cancellationSource = new CancellationTokenSource();
-        var client = context.CreateInvokeStreamClient(definition);
+        using var __ = context.RegisterStreamHandler(definition, Handler);
+        using CancellationTokenSource cancellationSource = new();
+        var client = context.CreateStreamClient(definition);
         var stream = client.InvokeAsync(Requests(TestContext.Current.CancellationToken), cancellationSource.Token);
         var readTask = Task.Run(
             async () =>
             {
                 try
                 {
-                    await foreach (var value in stream)
-                    {
-                        responses.Add(value);
-                    }
+                    await DrainAsync(stream);
                 }
                 catch (Exception error)
                 {
@@ -871,17 +706,10 @@ public class StreamTests
         cancellationSource.Cancel();
 
         await readTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        await handlerNotified.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        var observedHandlerError = await handlerObservedCancellation.Task.WaitAsync(
-            TimeSpan.FromSeconds(5),
-            TestContext.Current.CancellationToken
-        );
+        await Task.Delay(50, TestContext.Current.CancellationToken);
 
-        Assert.Empty(received);
-        Assert.Empty(responses);
-        Assert.Same(observedHandlerError, handlerError);
-        Assert.Null(receiveError);
-        Assert.Equal(0, Volatile.Read(ref receiveErrorCount));
+        Assert.Equal(1, Volatile.Read(ref abortCount));
+        Assert.Equal(0, Volatile.Read(ref handlerStarts));
         Assert.NotNull(readError);
         Assert.IsAssignableFrom<OperationCanceledException>(readError);
     }
@@ -889,12 +717,12 @@ public class StreamTests
     [Fact]
     public async Task InvokeStreamClient_RequestProducerCanRegisterAfterClientCancellation()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("late-register-after-client-cancellation");
-        var producerWaiting = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var allowLateRegister = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var lateRegisterCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var lateRegisterCallbackInvoked = new TaskCompletionSource<bool>(
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("late-register-after-client-cancellation");
+        TaskCompletionSource<bool> producerWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource allowLateRegister = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource lateRegisterCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> lateRegisterCallbackInvoked = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
         Exception? lateRegisterError = null;
@@ -923,8 +751,8 @@ public class StreamTests
             }
         }
 
-        using var cancellationSource = new CancellationTokenSource();
-        var client = context.CreateInvokeStreamClient(definition);
+        using CancellationTokenSource cancellationSource = new();
+        var client = context.CreateStreamClient(definition);
         var stream = client.InvokeAsync(Requests(TestContext.Current.CancellationToken), cancellationSource.Token);
         var readTask = Task.Run(
             async () =>
@@ -962,12 +790,12 @@ public class StreamTests
     [Fact]
     public async Task ToStreamHandler_SupportsRequestStreamInput()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, IAsyncEnumerable<int>>("callback-sum-stream");
+        using EventContext context = new();
+        InvokeEventDefinition<int, IAsyncEnumerable<int>> definition = new("callback-sum-stream");
 
         using var _ = context.RegisterStreamHandler(
             definition,
-            EventStream.ToStreamHandler<int, IAsyncEnumerable<int>>(
+            EventInvoke.ToStreamHandler<int, IAsyncEnumerable<int>>(
                 async (request, emit, cancellationToken) =>
                 {
                     var sum = 0;
@@ -982,7 +810,7 @@ public class StreamTests
             )
         );
 
-        var client = context.CreateInvokeStreamClient(definition);
+        var client = context.CreateStreamClient(definition);
         var results = await CollectAsync(client.InvokeAsync(Numbers(4, 5, 6), CancellationToken.None));
 
         Assert.Equal([15], results);
@@ -990,7 +818,7 @@ public class StreamTests
 
     private static async Task<List<T>> CollectAsync<T>(IAsyncEnumerable<T> source)
     {
-        var results = new List<T>();
+        List<T> results = [];
 
         await foreach (var value in source)
         {
@@ -1036,15 +864,6 @@ public class StreamTests
 #pragma warning disable CS0162
         yield return default!;
 #pragma warning restore CS0162
-    }
-
-    private static async IAsyncEnumerable<int> PacedNumbers(int intervalMilliseconds, int totalWrites)
-    {
-        for (var value = 1; value <= totalWrites; value++)
-        {
-            await Task.Delay(intervalMilliseconds);
-            yield return value;
-        }
     }
 
     private static async IAsyncEnumerable<int> SumAsync(

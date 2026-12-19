@@ -7,8 +7,8 @@ public class IdiomaticApiTests
     [Fact]
     public async Task CreateInvokeClient_UsesConstructorDefinitionsAndContextRegistration()
     {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<string, string>("echo");
+        using EventContext context = new();
+        InvokeEventDefinition<string, string> definition = new("echo");
 
         using var _ = context.RegisterInvokeHandler(
             definition,
@@ -22,33 +22,16 @@ public class IdiomaticApiTests
     }
 
     [Fact]
-    public void SubscribeOnce_And_Unsubscribe_UseContextSubscriptionNames()
+    public async Task CreateStreamClient_UsesContextStreamRegistration()
     {
-        var context = new EventContext();
-        var definition = new EventDefinition<string>("message");
-        var received = new List<string>();
-
-        using var _ = context.SubscribeOnce(definition, envelope => received.Add($"once:{envelope.Body}"));
-        using var __ = context.Subscribe(definition, envelope => received.Add($"always:{envelope.Body}"));
-
-        context.Emit(definition, "first");
-        context.Unsubscribe(definition);
-        context.Emit(definition, "second");
-
-        Assert.Equal(["always:first", "once:first"], received.Order());
-    }
-
-    [Fact]
-    public async Task CreateInvokeStreamClient_UsesContextStreamRegistration()
-    {
-        var context = new EventContext();
-        var definition = new InvokeEventDefinition<int, int>("count");
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> definition = new("count");
 
         using var _ = context.RegisterStreamHandler(definition, CountAsync);
 
-        var client = context.CreateInvokeStreamClient(definition);
+        var client = context.CreateStreamClient(definition);
 
-        var results = new List<int>();
+        List<int> results = [];
         await foreach (var value in client.InvokeAsync(3, CancellationToken.None))
         {
             results.Add(value);

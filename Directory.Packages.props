@@ -5,6 +5,7 @@
 
   <ItemGroup>
     <PackageVersion Include="FSharp.Core" Version="11.0.100" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.12" />
     <PackageVersion Include="pblasucci.ananoid" Version="2.0.0" />
     <PackageVersion Include="System.Memory.Data" Version="10.0.12" />

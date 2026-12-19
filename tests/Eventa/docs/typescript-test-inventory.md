@@ -2,154 +2,67 @@
 
 Status labels:
 
-- `covered` — current C# tests cover the doc scenario, sometimes with C#-specific adaptation
-- `adapted` — current C# tests exercise the same behavior through a protocol-level or .NET-specific shape because no exact public API match exists yet
-- `deferred` — the TS scenario has no current C# public API equivalent in `playground/src/Eventa`
-- `extra` — C#-specific contract coverage beyond doc section 2.2
+- `covered` — current C# tests cover the scenario, following Research 3 §4 and §7
+- `adapted` — current C# tests exercise the same behavior through a .NET-idiomatic API shape
+- `deferred` — the TS scenario belongs to P1 or has no current C# public API equivalent
+- `excluded` — intentionally excluded from Eventa.NET per Research 3 §5.4
+- `extra` — C#-specific contract coverage beyond TS 1.0.2
 
-## Doc 2.2 alignment
+## Core & Delivery alignment (Research 3 §7.1–7.6)
 
-### `context.spec.ts`
+### `context.test.ts` / `internal.test.ts`
+
+Status: `covered` + `adapted` + `deferred`
+Current C# targets: `DeliveryTests.cs`, `DeliveryIngressTests.cs`, `DeliveryBoundaryTests.cs`, `Internal/DeliveryContentTypeTests.cs`
+
+- Covered: immutable `Delivery` and `EventMessage` invariants, `Create`/`Restore`/`Forward()`, hop-budget decrement and zero-hop local dispatch, atomic per-context recent-delivery duplicate suppression (10,000-ID capacity, 5-minute TTL, expiry/eviction readmission, independent duplicate completion, seen-not-rolled-back on failure), fail-fast async listener completion with later-fault observation, canceled listener tasks faulting `AcceptAsync`, opaque body reference preservation, authoritative `Delivery.contentType` (ignoring `BinaryData.MediaType`), and RFC 9110 Media Type validation and semantic parameter lookup.
+- Deferred (P1 / optional ergonomics): `once()`, bulk/handler-specific `off()`, glob `MatchExpression` (`matchBy`), public routing configuration options, and `pipeChannel`/`linkChannel` helpers.
+- Excluded: `routing.onDiagnostic` / `hops-exhausted` callback hook.
+
+## Invoke & Streaming alignment (Research 3 §7.7)
+
+### `invoke.test.ts`
+
+Status: `covered` + `extra` + `deferred`
+Current C# targets: `InvokeTests.cs`, `InvokeProtocolTests.cs`, `InvokeAbortAndLifecycleTests.cs`, `InvokeRegistrationLifecycleTests.cs`, `InvokeMultiResponderTests.cs`
+
+- Covered: unary request/response, sync lazy context factory, request-stream to unary-response (including empty and terminal-first `send-stream-end` / `send-error`), exact exception propagation, `isReqStream: true` on request-stream chunks, dynamic response event IDs (`-receive-{invokeId}`, `-receive-error-{invokeId}`, `-receive-stream-end-{invokeId}`) + body `invokeId` verification, silent local ignoring of dynamic/body ID conflicts while generic Core/relay remain opaque, `protocol=invoke` semantic Media Type gating, explicit abort with handler notification, early abort and abort overtaking with 1,024-entry oldest-eviction tombstone tracking, late-frame suppression, Context death (`EventContext.Dispose()`) without fabricating `send-abort`, unary multi-responder first-valid-result semantics without cancelling losing responders, and delegate-equality handler registration identity (static and instance methods).
+- Extra C# contract: generation-safe duplicate-registration disposers (stale disposers never affect re-registered generations even with sibling handlers), retired-registration continuation for already-materialized request streams (chunks, `send-error`, `send-stream-end`, `send-abort`, and Context death), and overlapping retired/new generation isolation without duplicate materialization.
+- Deferred: async lazy context, `undefineInvokeHandler()` bulk removal.
+
+### `stream.test.ts`
 
 Status: `covered` + `extra`
-Current C# target: `EventContextTests.cs`
+Current C# targets: `StreamTests.cs`, `InvokeProtocolTests.cs`, `InvokeAbortAndLifecycleTests.cs`, `InvokeMultiResponderTests.cs`
 
-- Covers `Subscribe`+`Emit`, same handler only once, `SubscribeOnce` listeners, `Unsubscribe(event)`, returned disposer, `Unsubscribe(event, handler)`, returned disposer for a specific listener, and match-expression `SubscribeOnce` / `Unsubscribe(matchExpression)` / `Unsubscribe(matchExpression, handler)` semantics.
-- Extra C# contract: `MatchExpression` subscriptions are integrated into `EventContext` dispatch, only receive matching payloads, and support one-shot, bulk-unsubscribe, and handler-specific unsubscribe behavior.
-- Extra C# contract: one-shot direct and match-expression listeners are removed before their callbacks run, so re-entrant emits from inside the callback do not dispatch the same one-shot listener twice.
-- Extra C# contract: adapter-aware contexts surface local and match-expression dispatches through `IEventaAdapter.OnReceived` using `EventEnvelope<TPayload>` values, preserve the original event id in `envelope.EventId` even when `eventId` is a match-expression id, call `OnSent` only after local processing completes, and skip `OnSent` entirely if a local listener throws.
-- Extra C# contract: the default `EventContext` fails fast if one `EventDefinition.Id` or `MatchExpression.Id` is reused with a different payload type inside the same context; first use via `Subscribe`, `SubscribeOnce`, or either `Emit` overload establishes that binding, `Unsubscribe(event)` and `Unsubscribe(matchExpression)` do not release it, and only a different `EventContext` can rebind the same identifier.
+- Covered: server-streaming, bidirectional streaming, sync lazy context factory, `ToStreamHandler`, concurrent stream isolation, empty response streams, partial-stream and immediate handler failures with chunk-before-terminal ordering, request-stream `send-error` propagation, streaming multi-responder interleaved chunks and first-valid-terminal completion without cancelling other responders, explicit cancellation, early abort without activating handlers on abort alone, and Context death without emitting `send-abort`.
+- Extra C# contract: consumer early `IAsyncEnumerator.DisposeAsync()` cleans up subscriptions, cancels outbound request-stream pumping, prevents late requests/reinvocation, and emits `send-abort`; request producers can safely register cancellation callbacks after client cancellation.
 
-### `invoke.spec.ts`
-
-Status: `covered` + `deferred` + `extra`
-Current C# target: `InvokeTests.cs`
-
-- Covered: request-response, sync lazy context, unary invoke request-stream input, request-derived error message, exact error instance propagation, abort/cancel with handler notification, concurrent invokes, same handler once, returned handler removal.
-- Extra C# contract: unary request-stream invokes accept empty request streams, pre-canceled request streams do not enumerate the outbound source and emit a single abort, and handler failures raised while consuming streamed requests propagate with the exact exception instance.
-- Extra C# contract outside doc 2.2: a pre-canceled unary client token emits a single abort without sending the request, fatal-event completion can also win before request emit so the invoke faults without sending the request, and late cancellation after the response wins the race does not emit a redundant abort.
-- Parity note: current TypeScript `invoke.ts` also materializes unknown `invokeId` values on `sendEventStreamEnd` and `sendEventAbort` for request-stream handlers.
-- Deferred: async lazy context, `undefineInvokeHandler()` (specific + all handlers), batch registration.
-
-### `stream.spec.ts`
-
-Status: `covered` + `extra`
-Current C# target: `StreamTests.cs`
-
-- Covered: server-streaming, sync lazy context, `ToStreamHandler`, concurrent streams, error surfacing, abort stream, cancel stream via async enumerator disposal, abort request stream with paced input, abort request stream before first item, request stream input, `ToStreamHandler` + stream input.
-- Extra C# contract: empty request streams are intentionally supported both through the public `IAsyncEnumerable<TRequest>` input path and at the protocol layer by materializing a handler when `sendEventStreamEnd` arrives before the first item, even though current TypeScript `stream.ts` ignores `sendEventStreamEnd` for unknown `invokeId`.
-- Extra C# contract: in bidirectional request streams, disposing the response async enumerator or letting the handler complete the response stream early cancels the outbound request producer and prevents late request items or accidental reinvocation.
-- Extra C# contract: aborting a request stream before the first item is surfaced to the handler as cancellation rather than a protocol receive-error path; the handler sees a canceled token and no `receiveError` event is emitted.
-- Extra C# contract: a pre-canceled client token emits a single abort without sending the unary request payload, and a pre-canceled request-stream invoke does not enumerate the outbound request source at all.
-- Extra C# contract: a unary stream invoke that is disposed before its queued send could run does not leave a late-starting handler behind; once client cleanup wins, the initial unary send must not be deferred past that cleanup boundary.
-- Extra C# contract: a request-stream invoke that is disposed before its queued send starts does not enumerate the outbound request source, does not emit any request item, and emits only the client abort.
-- Extra C# contract: request producers can safely register a cancellation callback after client cancellation has already happened; the late registration is invoked without throwing.
-- Parity note: current TypeScript `stream.ts` still materializes state on unknown-id abort so the handler can observe cancellation.
-
-### `invoke-shared.spec.ts`
+### `invoke-shared.test.ts`
 
 Status: `adapted`
-Current C# target: `Primitives/DefinitionConstructionTests.cs`, `Primitives/InvokeEventDefinitionTests.cs`
+Current C# targets: `DefinitionConstructionTests.cs`, `InvokeEventDefinitionTests.cs`
 
-- Adapted to C# by validating tag-derived event IDs and generated uniqueness because C# exposes `Tag`/`*Id` strings rather than TS `invokeType`-tagged event objects.
+- Adapted to C# by validating all seven tag-derived event IDs, dynamic response ID helpers (`GetReceiveId`, `GetReceiveErrorId`, `GetReceiveStreamEndId`), and generated uniqueness without adding a numeric `InvokeEventType` wire field.
 
-### `invoke-remote-methods.spec.ts`
+### `invoke-remote-methods.test.ts`
 
-Status: `deferred`
+Status: `excluded`
 Current C# target: none
 
-- No corresponding C# public API for remote method stubs.
+- Dynamic function-stub RPC proxies are excluded per Research 3 §5.4.
 
-### `context-extension-invoke-internal.spec.ts`
+### `channel.test.ts` & `adapters/*`
 
-Status: `covered` + `adapted` + `extra`
-Current C# target: `InvokeExtensionsTests.cs`, `InvokeTests.cs`
+Status: `deferred` / `excluded`
+Current C# target: none (P1 scope)
 
-- Covered: pending invokes are rejected when the fatal event or registered fatal match expression fires, including the case where the fatal event completes the invoke before the client request is emitted.
-- Extra C# contract: fatal-event registrations only reject pending unary invokes; `CreateInvokeStreamClient()` sessions continue to stream normally when the same fatal event fires mid-stream.
-- Adapted: the TS `{ error }` payload pattern maps to C# via `RegisterAbortEvent<TPayload>(..., mapError)`, which can preserve the exact exception instance from a typed fatal-event payload.
-- Extra C# contract: if the fatal event fires reentrantly while its subscription is still being attached, the pending invoke still disposes that fatal-event subscription exactly once.
-- Extra C# contract: `RegisterAbortEvent(EventDefinition<object>)` also preserves the exact exception instance when the fatal-event payload is itself an `Exception`.
-- Extra C# contract: if the mapper returns `null` or the object payload is not an `Exception`, pending invokes fault with the default `InvalidOperationException("Pending invoke aborted by fatal event.")`.
+- Concrete .NET transport adapters (WebSocket, Unix socket / Delivery-based Channels), TS 1.0.x wire compatibility profiles, retained-carrier relay APIs, and JSON typed/error helpers are deferred to P1 per Research 3 §5.3.
+- Browser/JS-host-only adapters (`BroadcastChannel`, Web Workers, `window-message`, Electron, Tauri, `EventEmitter`, `EventTarget`, `withTransfer`) are excluded per Research 3 §5.4.
 
-### `utils.spec.ts`
+## Internal & Helper Coverage
 
-Status: `deferred`
-Current C# target: none
-
-- `isAsyncIterable()` / `isReadableStream()` have no current C# public API equivalent.
-- `IdGeneratorTests.cs` is retained as separate extra baseline coverage below, but it is not a doc 2.2 `utils.spec.ts` parity target.
-
-## Extra C# coverage
-
-### `IdiomaticApiTests.cs`
-
-Status: `extra`
-
-- Public C# API smoke coverage for constructor-created definitions and context-first extension methods introduced by the idiomatic API refactor: `CreateInvokeClient`/`RegisterInvokeHandler`, `CreateInvokeStreamClient`/`RegisterStreamHandler`, and `SubscribeOnce`/`Subscribe`/`Unsubscribe`.
-
-### `MatchExpressionTests.cs`
-
-Status: `extra`
-
-- C# design-contract coverage for `Create`, `And`, `Or`; not a direct TS spec file from doc 2.2.
-
-### `IdGeneratorTests.cs`
-
-Status: `extra`
-
-- Kept as a green baseline for generated ID length, charset, and non-constant output.
-
-### `AsyncSignalQueueTests.cs`
-
-Status: `extra`
-
-- Internal queue contract coverage for completion, fault, early-dispose cleanup, ignored consumer cancellation, and concurrent completion that must not drop already-accepted writes.
-
-### `RunOnceActionTests.cs`
-
-Status: `extra`
-
-- Internal helper coverage for at-most-once callback execution, used by disposal and client-cancellation paths that must not run the same cleanup twice.
-
-### `DeferredDisposableTests.cs`
-
-Status: `extra`
-
-- Internal helper coverage for placeholder disposables that may be disposed before the real subscription or cancellation registration is attached; also asserts duplicate attachment is rejected without leaking the original cleanup handle.
-
-### `EventContextFeaturesTests.cs`
-
-Status: `extra`
-
-- Internal feature-bag coverage for typed access to `IEventContext.Extensions`: getting or creating the same typed instance by key, replacing mismatched stored values, and returning `false` for missing or differently typed values without creating anything.
-
-### `InvokeSessionEngineTests.cs`
-
-Status: `extra`
-
-- Internal client-session coverage for the shared invoke lifecycle extraction: inline and queued send faults on both unary and stream invokes fault locally without emitting `SendAbort`, keeping protocol aborts reserved for client-initiated cancellation.
-
-### `InvocationCancellationTrackerTests.cs`
-
-Status: `extra`
-
-- Internal unary-handler tracker coverage for stale-source removal: a completed older cancellation source must not remove or hide the current source for the same invoke id.
-
-### `RequestStreamInvocationTrackerTests.cs`
-
-Status: `extra`
-
-- Internal tracker coverage for publishing request-stream state before handler startup, starting execution outside the tracker lock, rolling back broken inflight state when startup throws synchronously, and ignoring stale-state removals when a newer state owns the same invoke id.
-
-### `RequestStreamInvocationStateTests.cs`
-
-Status: `extra`
-
-- Internal request-stream state coverage for abort semantics: abort cancels the handler token and faults pending request readers with an `OperationCanceledException` tied to that same token.
-
-## Current intent
-
-- Keep structural tests compiling now.
-- Keep `adapted` and `extra` notes explicit where C# intentionally covers protocol behavior through a different public shape or adds .NET-specific contracts.
-- Preserve explicit `deferred` labels for doc scenarios that do not map to current C# public APIs.
+- `IdiomaticApiTests.cs`: smoke coverage for constructor-first definitions and context extension methods (`CreateInvokeClient`, `RegisterInvokeHandler`, `CreateStreamClient`, `RegisterStreamHandler`).
+- `Internal/Invoke/InvokeSessionEngineTests.cs`: inline/queued send-fault handling without abort emission and Context-death termination without abort emission for both unary and stream engines.
+- `Internal/AsyncSignalQueueTests.cs`: queue completion, faulting, early-dispose cleanup, ignored consumer cancellation, and concurrent completion.
+- `Internal/RunOnceActionTests.cs`, `Internal/DeferredDisposableTests.cs`, `IdGeneratorTests.cs`: internal helper and ID generator baselines.

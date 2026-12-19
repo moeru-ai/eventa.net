@@ -12,13 +12,16 @@ public sealed class InventoryProjection(IEventContext context)
     public IDisposable Start()
     {
         return context.Subscribe(
-            InventoryEvents.StockAdjusted,
-            envelope =>
+            InventoryEvents.StockAdjusted.Id,
+            delivery =>
             {
-                var change = envelope.Body;
-                var sign = change.Delta >= 0 ? "+" : string.Empty;
+                if (delivery.eventa.body is StockAdjusted change)
+                {
+                    var sign = change.Delta >= 0 ? "+" : string.Empty;
+                    _changes.Add($"{change.Sku}:{sign}{change.Delta} -> {change.QuantityOnHand}");
+                }
 
-                _changes.Add($"{change.Sku}:{sign}{change.Delta} -> {change.QuantityOnHand}");
+                return Task.CompletedTask;
             }
         );
     }

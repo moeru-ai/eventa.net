@@ -1,6 +1,6 @@
 # RFC 1: Channel Adapter
 
-Status: proposed
+Status: superseded (legacy typed-envelope `IEventaAdapter` / `ChannelPipe` implementation was removed when Eventa.NET migrated Core and Invoke P0 onto `Delivery`; see `docs/research/research-3-eventa-typescript-1.0.2-compatibility.md` §4.8 for the current Adapter architecture contract)
 
 RFC PR: https://github.com/moeru-ai/eventa.net/pull/18
 

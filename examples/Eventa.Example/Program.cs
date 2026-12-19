@@ -1,94 +1,80 @@
 using System.Runtime.CompilerServices;
+
 using Eventa;
 using EventaExample.Consumers;
 using EventaExample.Contracts;
 using EventaExample.Producers;
+
 using Microsoft.Extensions.DependencyInjection;
 
 namespace EventaExample;
 
 internal static class Program
 {
+    private const string RuntimeContentType = "application/vnd.eventa.runtime-value; model=clr";
+
     private static async Task Main()
     {
         Console.WriteLine("Eventa C# examples");
-        Console.WriteLine("Start with examples 1-5. Later sections cover streaming variants and advanced hooks.");
+        Console.WriteLine("Demonstrating Delivery routing, forwarding, and Invoke P0 flows.");
 
-        RunBasicEvents();
-        RunCrossNamespaceEvents();
-        RunAotFriendlyDependencyInjection();
+        await RunBasicEvents();
+        await RunCrossNamespaceEvents();
+        await RunAotFriendlyDependencyInjection();
         await RunUnaryInvoke();
         await RunServerStreaming();
         await RunStreamingVariants();
-        RunContextUtilities();
-        await RunOperationalHooks();
+        await RunCancellationAndContextDeath();
         await RunDeliveryForwarding();
 
         Console.WriteLine();
         Console.WriteLine("Examples completed.");
     }
 
-    private static async Task RunDeliveryForwarding()
-    {
-        WriteSection("9. Event delivery and forwarding");
-
-        using EventContext local = new();
-        using EventContext next = new();
-        using IDisposable localSubscription = local.Subscribe("example:delivery", delivery =>
-        {
-            WriteLine("local hop budget", delivery.hopsRemaining);
-            return Task.CompletedTask;
-        });
-        using IDisposable nextSubscription = next.Subscribe("example:delivery", delivery =>
-        {
-            WriteLine("next hop budget", delivery.hopsRemaining);
-            return Task.CompletedTask;
-        });
-
-        Delivery original = Delivery.Create("application/example", new EventMessage(
-            "example:delivery", new MovePayload(10, 20)));
-        EventContext target = local;
-        await target.AcceptAsync(original);
-        await target.AcceptAsync(original); // Successful no-op; independent of the first outcome.
-        await next.AcceptAsync(original.Forward());
-    }
-
-    private static void RunBasicEvents()
+    private static async Task RunBasicEvents()
     {
         WriteSection("1. Events: define, subscribe, emit");
 
-        using var context = new EventContext();
-        var moved = new EventDefinition<MovePayload>("example:move");
+        using EventContext context = new();
+        EventDefinition<MovePayload> moved = new("example:move");
 
         using var subscription = context.Subscribe(
-            moved,
-            envelope => WriteLine("received move", $"{envelope.Body.X},{envelope.Body.Y}")
+            moved.Id,
+            delivery =>
+            {
+                if (delivery.eventa.body is MovePayload payload)
+                {
+                    WriteLine("received move", $"{payload.X},{payload.Y}");
+                }
+
+                return Task.CompletedTask;
+            }
         );
 
-        context.Emit(moved, new MovePayload(10, 20));
+        await context.EmitAsync(RuntimeContentType, new EventMessage(moved.Id, new MovePayload(10, 20)));
     }
 
-    private static void RunCrossNamespaceEvents()
+    private static async Task RunCrossNamespaceEvents()
     {
         WriteSection("2. Events across files and namespaces");
 
-        using var context = new EventContext();
-        var projection = new InventoryProjection(context);
+        using EventContext context = new();
+        InventoryProjection projection = new(context);
         using var subscription = projection.Start();
 
-        var inventory = new InventoryService(context);
-        inventory.AdjustStock("SKU-123", 5);
-        inventory.AdjustStock("SKU-123", -2);
+        InventoryService inventory = new(context);
+        await inventory.AdjustStockAsync("SKU-123", 5);
+        await inventory.AdjustStockAsync("SKU-123", -2);
 
         WriteLine("shared event id", InventoryEvents.StockAdjusted.Id);
         WriteLines("inventory projection", projection.Changes);
     }
 
-    private static void RunAotFriendlyDependencyInjection()
+    private static async Task RunAotFriendlyDependencyInjection()
     {
         WriteSection("3. AOT-friendly dependency injection");
 
-        var services = new ServiceCollection();
+        ServiceCollection services = new();
 
         services.AddSingleton<IEventContext>(_ => new EventContext());
         services.AddSingleton<InventoryProjection>();
@@ -101,8 +87,8 @@ internal static class Program
         using var subscription = projection.Start();
         var inventory = provider.GetRequiredService<InventoryService>();
 
-        inventory.AdjustStock("SKU-AOT", 7);
-        inventory.AdjustStock("SKU-AOT", -1);
+        await inventory.AdjustStockAsync("SKU-AOT", 7);
+        await inventory.AdjustStockAsync("SKU-AOT", -1);
 
         WriteLines("di projection", projection.Changes);
     }
@@ -111,8 +97,8 @@ internal static class Program
     {
         WriteSection("4. Invoke: request -> response");
 
-        using var context = new EventContext();
-        var echo = new InvokeEventDefinition<EchoResponse, EchoRequest>("example:rpc:echo");
+        using EventContext context = new();
+        InvokeEventDefinition<EchoResponse, EchoRequest> echo = new("example:rpc:echo");
 
         using var handler = context.RegisterInvokeHandler(
             echo,
@@ -130,15 +116,15 @@ internal static class Program
     {
         WriteSection("5. Stream invoke: request -> many responses");
 
-        using var context = new EventContext();
-        var sync = new InvokeEventDefinition<SyncUpdate, SyncRequest>("example:rpc:sync");
+        using EventContext context = new();
+        InvokeEventDefinition<SyncUpdate, SyncRequest> sync = new("example:rpc:sync");
 
         using var handler = context.RegisterStreamHandler(
             sync,
             static (SyncRequest request, CancellationToken cancellationToken) => SyncJob(request, cancellationToken)
         );
 
-        var client = context.CreateInvokeStreamClient(sync);
+        var client = context.CreateStreamClient(sync);
         var updates = await CollectAsync(client.InvokeAsync(new SyncRequest("import", 3)));
 
         WriteLines("sync updates", updates.Select(Describe));
@@ -153,14 +139,14 @@ internal static class Program
         var callbackUpdates = await CallbackStyleStream();
 
         WriteLine("client stream -> unary", $"{routeSummary.Points} points, distance {routeSummary.Distance}");
-        WriteLines("bidirectional stream", routeChat.Select(note => note.Message));
+        WriteLines("bidirectional stream", routeChat.Select(static note => note.Message));
         WriteLines("callback stream handler", callbackUpdates.Select(Describe));
     }
 
     private static async Task<RouteSummary> RecordRoute()
     {
-        using var context = new EventContext();
-        var recordRoute = new InvokeEventDefinition<RouteSummary, RoutePoint>("example:rpc:record-route");
+        using EventContext context = new();
+        InvokeEventDefinition<RouteSummary, RoutePoint> recordRoute = new("example:rpc:record-route");
 
         using var handler = context.RegisterInvokeHandler(
             recordRoute,
@@ -186,8 +172,8 @@ internal static class Program
 
     private static async Task<List<RouteNote>> RouteChat()
     {
-        using var context = new EventContext();
-        var chat = new InvokeEventDefinition<RouteNote, RouteNote>("example:rpc:route-chat");
+        using EventContext context = new();
+        InvokeEventDefinition<RouteNote, RouteNote> chat = new("example:rpc:route-chat");
 
         using var handler = context.RegisterStreamHandler(
             chat,
@@ -195,19 +181,19 @@ internal static class Program
                 EchoNotes(request, cancellationToken)
         );
 
-        var client = context.CreateInvokeStreamClient(chat);
+        var client = context.CreateStreamClient(chat);
 
         return await CollectAsync(client.InvokeAsync(RouteNotes(new RouteNote("hello"), new RouteNote("from stream"))));
     }
 
     private static async Task<List<SyncUpdate>> CallbackStyleStream()
     {
-        using var context = new EventContext();
-        var sync = new InvokeEventDefinition<SyncUpdate, SyncRequest>("example:rpc:callback-sync");
+        using EventContext context = new();
+        InvokeEventDefinition<SyncUpdate, SyncRequest> sync = new("example:rpc:callback-sync");
 
         using var handler = context.RegisterStreamHandler(
             sync,
-            EventStream.ToStreamHandler<SyncUpdate, SyncRequest>(
+            EventInvoke.ToStreamHandler<SyncUpdate, SyncRequest>(
                 static async (request, emit, cancellationToken) =>
                 {
                     await emit(new SyncProgress(0));
@@ -223,101 +209,29 @@ internal static class Program
             )
         );
 
-        var client = context.CreateInvokeStreamClient(sync);
+        var client = context.CreateStreamClient(sync);
 
         return await CollectAsync(client.InvokeAsync(new SyncRequest("callback-import", 2)));
     }
 
-    private static void RunContextUtilities()
+    private static async Task RunCancellationAndContextDeath()
     {
-        WriteSection("7. Context utilities");
+        WriteSection("7. Cancellation and context death");
 
-        using var context = new EventContext();
-        var stableLog = new EventDefinition<LogEntry>("example:log");
-        var generatedLog = new EventDefinition<LogEntry>();
-        var calls = new List<string>();
-
-        using var always = context.Subscribe(stableLog, envelope => calls.Add($"always:{envelope.Body.Message}"));
-        using var once = context.SubscribeOnce(stableLog, envelope => calls.Add($"once:{envelope.Body.Message}"));
-
-        var temporary = context.Subscribe(stableLog, envelope => calls.Add($"temporary:{envelope.Body.Message}"));
-
-        context.Emit(stableLog, new LogEntry("auth", "info", "boot"));
-        temporary.Dispose();
-        context.Emit(stableLog, new LogEntry("auth", "error", "token rejected"));
-
-        var isError = MatchExpression<LogEntry>.Create(
-            envelope => envelope.Body.Level == "error",
-            "example:match:error"
-        );
-        var fromAuth = MatchExpression<LogEntry>.Create(
-            envelope => envelope.Body.Source == "auth",
-            "example:match:auth"
-        );
-        var matched = new List<string>();
-
-        using var matchedSubscription = context.Subscribe(
-            isError.And(fromAuth),
-            envelope => matched.Add(envelope.Body.Message)
-        );
-
-        context.Emit(stableLog, new LogEntry("auth", "error", "token expired"));
-        context.Unsubscribe(stableLog);
-
-        WriteLine("stable event id", stableLog.Id);
-        WriteLine("generated event id length", generatedLog.Id.Length);
-        WriteLines("listener lifecycle", calls);
-        WriteLines("matched logs", matched);
-    }
-
-    private static async Task RunOperationalHooks()
-    {
-        WriteSection("8. Advanced: adapters, cancellation, fatal aborts");
-
-        var adapterSummary = ObserveAdapterHooks();
         var unaryCancellation = await CancelUnaryInvoke();
         var streamCancellation = await CancelStreamingInvoke();
-        var fatalEvent = await AbortWithFatalEvent();
-        var fatalMatch = await AbortWithFatalMatch();
+        var contextDeath = await EndInvokeOnContextDeath();
 
-        WriteLine("adapter hooks", adapterSummary);
         WriteLine("unary cancellation", unaryCancellation);
         WriteLine("stream cancellation", streamCancellation);
-        WriteLine("fatal event abort", fatalEvent);
-        WriteLine("fatal match abort", fatalMatch);
-    }
-
-    private static string ObserveAdapterHooks()
-    {
-        using var adapter = new RecordingAdapter();
-        using var context = new EventContext(adapter);
-        var log = new EventDefinition<LogEntry>("example:adapter:log");
-        var errorLogs = MatchExpression<LogEntry>.Create(
-            envelope => envelope.Body.Level == "error",
-            "example:adapter:errors"
-        );
-
-        using var direct = context.Subscribe(log, _ => { });
-        using var matched = context.Subscribe(errorLogs, _ => { });
-
-        context.Emit(
-            log,
-            new LogEntry("worker", "error", "connection lost"),
-            new EmitMetadata("console-example", "corr-1")
-        );
-
-        var sent = adapter.SentCalls.Single();
-        var options = (EmitMetadata?)sent.Options;
-        var receivedIds = string.Join(" + ", adapter.ReceivedCalls.Select(call => call.EventId));
-
-        return $"received [{receivedIds}], sent {sent.EventId}, options {options?.Source}/{options?.CorrelationId}";
+        WriteLine("context death", contextDeath);
     }
 
     private static async Task<string> CancelUnaryInvoke()
     {
-        using var context = new EventContext();
-        var slow = new InvokeEventDefinition<string, string>("example:rpc:cancel-unary");
-        var handlerCanceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using EventContext context = new();
+        InvokeEventDefinition<string, string> slow = new("example:rpc:cancel-unary");
+        TaskCompletionSource<bool> handlerCanceled = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         using var handler = context.RegisterInvokeHandler(
             slow,
@@ -330,7 +244,7 @@ internal static class Program
         );
 
         var client = context.CreateInvokeClient(slow);
-        using var cancellationSource = new CancellationTokenSource();
+        using CancellationTokenSource cancellationSource = new();
         var pending = client.InvokeAsync("work", cancellationSource.Token);
 
         cancellationSource.Cancel();
@@ -343,17 +257,17 @@ internal static class Program
 
     private static async Task<string> CancelStreamingInvoke()
     {
-        using var context = new EventContext();
-        var slow = new InvokeEventDefinition<int, int>("example:rpc:cancel-stream");
-        var handlerCanceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using EventContext context = new();
+        InvokeEventDefinition<int, int> slow = new("example:rpc:cancel-stream");
+        TaskCompletionSource<bool> handlerCanceled = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         using var handler = context.RegisterStreamHandler(
             slow,
             (int request, CancellationToken cancellationToken) => SlowCount(request, handlerCanceled, cancellationToken)
         );
 
-        var client = context.CreateInvokeStreamClient(slow);
-        using var cancellationSource = new CancellationTokenSource();
+        var client = context.CreateStreamClient(slow);
+        using CancellationTokenSource cancellationSource = new();
         var stream = client.InvokeAsync(3, cancellationSource.Token);
 
         await using var enumerator = stream.GetAsyncEnumerator();
@@ -369,43 +283,41 @@ internal static class Program
         return $"{(sawFirstItem ? $"first item {enumerator.Current}" : "no items")}, then {errorMessage}";
     }
 
-    private static async Task<string> AbortWithFatalEvent()
+    private static async Task<string> EndInvokeOnContextDeath()
     {
-        using var context = new EventContext();
-        var fatal = new EventDefinition<FatalPayload>("example:fatal:event");
-        var pendingWork = new InvokeEventDefinition<string, string>("example:rpc:fatal-event");
-
-        context.RegisterAbortEvent(fatal, payload => new InvalidOperationException($"fatal event: {payload.Reason}"));
-
+        EventContext context = new();
+        InvokeEventDefinition<string, string> pendingWork = new("example:rpc:context-death");
         var client = context.CreateInvokeClient(pendingWork);
         var pending = client.InvokeAsync("request");
 
-        context.Emit(fatal, new FatalPayload("adapter closed"));
+        context.Dispose();
 
         return await CaptureErrorMessage(() => pending.WaitAsync(TimeSpan.FromSeconds(2)));
     }
 
-    private static async Task<string> AbortWithFatalMatch()
+    private static async Task RunDeliveryForwarding()
     {
-        using var context = new EventContext();
-        var fatalTransport = new EventDefinition<FatalPayload>("example:fatal:transport");
-        var anyFatalEvent = MatchExpression<FatalPayload>.Create(
-            envelope => envelope.EventId.StartsWith("example:fatal:", StringComparison.Ordinal),
-            "example:fatal:any"
-        );
-        var pendingWork = new InvokeEventDefinition<string, string>("example:rpc:fatal-match");
+        WriteSection("8. Event delivery and forwarding");
 
-        context.RegisterAbortEvent(
-            anyFatalEvent,
-            payload => new InvalidOperationException($"fatal match: {payload.Reason}")
-        );
+        using EventContext local = new();
+        using EventContext next = new();
+        using var localSubscription = local.Subscribe("example:delivery", delivery =>
+        {
+            WriteLine("local hop budget", delivery.hopsRemaining);
+            return Task.CompletedTask;
+        });
+        using var nextSubscription = next.Subscribe("example:delivery", delivery =>
+        {
+            WriteLine("next hop budget", delivery.hopsRemaining);
+            return Task.CompletedTask;
+        });
 
-        var client = context.CreateInvokeClient(pendingWork);
-        var pending = client.InvokeAsync("request");
-
-        context.Emit(fatalTransport, new FatalPayload("worker crashed"));
-
-        return await CaptureErrorMessage(() => pending.WaitAsync(TimeSpan.FromSeconds(2)));
+        var original = Delivery.Create("application/example", new EventMessage(
+            "example:delivery", new MovePayload(10, 20)));
+        IDeliveryTarget target = local;
+        await target.AcceptAsync(original);
+        await target.AcceptAsync(original);
+        await next.AcceptAsync(original.Forward());
     }
 
     private static async IAsyncEnumerable<RoutePoint> RoutePoints(params RoutePoint[] points)
@@ -466,7 +378,7 @@ internal static class Program
 
     private static async Task<List<T>> CollectAsync<T>(IAsyncEnumerable<T> source)
     {
-        var results = new List<T>();
+        List<T> results = [];
 
         await foreach (var value in source)
         {
@@ -517,10 +429,6 @@ internal static class Program
 
     private sealed record MovePayload(int X, int Y);
 
-    private sealed record LogEntry(string Source, string Level, string Message);
-
-    private sealed record EmitMetadata(string Source, string CorrelationId);
-
     private sealed record EchoRequest(string Input);
 
     private sealed record EchoResponse(string Output);
@@ -538,29 +446,4 @@ internal static class Program
     private sealed record SyncCompleted(string JobId) : SyncUpdate;
 
     private sealed record RouteNote(string Message);
-
-    private sealed record FatalPayload(string Reason);
-
-    private sealed record AdapterSentCall(string EventId, object? Envelope, object? Options);
-
-    private sealed record AdapterReceivedCall(string EventId, object? Envelope, object? Options);
-
-    private sealed class RecordingAdapter : IEventaAdapter
-    {
-        public List<AdapterSentCall> SentCalls { get; } = [];
-
-        public List<AdapterReceivedCall> ReceivedCalls { get; } = [];
-
-        public void OnSent(string eventId, object? envelope, object? options = null)
-        {
-            SentCalls.Add(new AdapterSentCall(eventId, envelope, options));
-        }
-
-        public void OnReceived(string eventId, object? envelope, object? options = null)
-        {
-            ReceivedCalls.Add(new AdapterReceivedCall(eventId, envelope, options));
-        }
-
-        public void Dispose() { }
-    }
 }

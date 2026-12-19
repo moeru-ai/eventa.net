@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
+using Eventa.Internal;
+
 namespace Eventa.Tests;
 
 public sealed class DeliveryIngressTests
